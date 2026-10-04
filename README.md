@@ -496,8 +496,9 @@ A connection reports what changed without being asked. It needs tmux 3.7 or
 newer; an older daemon refuses it before anything attaches:
 
 ```swift
-let firstLine: String? = try await server.connected(attachingTo: "work") {
-    server, events in
+let line: String? = try await server.connected(
+    attachingTo: "work"
+) { _, events in
     for try await notification in events.notifications
     where notification.name == "output" {
         return notification.arguments
