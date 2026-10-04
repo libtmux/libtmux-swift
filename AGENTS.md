@@ -58,8 +58,10 @@ gate can and cannot see.
 ## Which policy applies
 
 - Documentation, user-facing text, `CHANGELOG.md`, release notes, commit
-  messages, DocC, doc comments, and source comments:
-  [`.github/WRITING.md`](.github/WRITING.md)
+  messages, DocC, doc comments, source comments, and any code example (example
+  programs, DocC and doc-comment code, Markdown code blocks):
+  [`.github/WRITING.md`](.github/WRITING.md), and its
+  [Examples](.github/WRITING.md#examples) section for code a reader sees
 - Support scripts: what may stay, their language, layout and checks:
   [`.github/SCRIPTS.md`](.github/SCRIPTS.md). Each lives in `scripts/<name>/`
   with a README and tests and runs with `uv`; the commands that check them are
