@@ -196,9 +196,7 @@ predicate stays in your code:
 
 ```swift
 let expression = try FilterExpr<Pane>.where(
-    \.currentCommand,
-    .isIn(["nvim", "vim"])
-)
+    \.currentCommand, .isIn(["nvim", "vim"]))
 let matching = try await server.panes().filter(expression)
 ```
 
@@ -237,12 +235,10 @@ pane:
 ```swift
 import LibTmux
 
-let session = try await server.newSession(named: "work", windowName: "editor")
+let session = try await server.newSession(
+    named: "work", windowName: "editor")
 _ = try await server.setOption(
-    "@purpose",
-    to: "development",
-    scope: .session(session)
-)
+    "@purpose", to: "development", scope: .session(session))
 let logs = try await server.newWindow(in: session, named: "logs").window
 let pane = try await server.splitWindow(logs, direction: .right)
 try await server.run("tail -f /tmp/build.log", in: pane)

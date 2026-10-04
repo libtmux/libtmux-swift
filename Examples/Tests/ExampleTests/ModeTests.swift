@@ -57,7 +57,8 @@ struct ModeTests {
     func aWorkspaceBuildsOverAConnection() async throws {
         try await withMain { server in
             let workspace = describeAWorkspaceInSwift()
-            let session = try await aConsumerThatNeverMentionsAMode(server, workspace)
+            let session = try await aConsumerThatNeverMentionsAMode(
+                server, workspace)
             #expect(session.name == "work")
             #expect(try await server.hasSession("work"))
         }

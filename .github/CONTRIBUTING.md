@@ -312,7 +312,8 @@ for it is highly limited: no job builds or tests there, so a macOS-only
 regression is not caught before merge. Run the suite on a Mac when a change
 touches Darwin handling.
 
-Formatting, against `.swift-format` at the root — four spaces, 100 columns:
+Formatting, against `.swift-format` at the root — four spaces, 100 columns,
+and 80 under `Examples/`, whose own `.swift-format` applies there:
 
 ```console
 $ swift format lint --recursive --strict \
