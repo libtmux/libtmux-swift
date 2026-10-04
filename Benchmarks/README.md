@@ -50,7 +50,9 @@ Measure a particular tmux release instead of whichever one is on `PATH`
 
 ```console
 $ LIBTMUX_TEST_TMUX=~/tmux-3.4/bin/tmux \
-    swift run --package-path Benchmarks libtmux-bench
+    swift run \
+    --package-path Benchmarks \
+    libtmux-bench
 ```
 
 ## The tables in the documents are generated
