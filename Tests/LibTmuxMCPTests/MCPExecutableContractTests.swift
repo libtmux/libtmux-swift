@@ -49,7 +49,7 @@ struct MCPExecutableContractTests {
             defer {
                 try? input.fileHandleForWriting.close()
                 if process.isRunning { process.terminate() }
-                process.waitUntilExit()
+                waitForExit(process)
             }
 
             let request =
@@ -83,7 +83,7 @@ struct MCPExecutableContractTests {
         defer {
             try? input.fileHandleForWriting.close()
             if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            waitForExit(process)
         }
 
         try input.fileHandleForWriting.write(
@@ -193,7 +193,7 @@ struct MCPExecutableContractTests {
         defer {
             try? input.fileHandleForWriting.close()
             if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            waitForExit(process)
         }
         try input.fileHandleForWriting.write(
             contentsOf: Data(
