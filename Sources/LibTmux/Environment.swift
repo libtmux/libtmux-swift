@@ -66,14 +66,15 @@ extension Server {
     /// A value holding a newline is one variable with that value, the same as
     /// ``environmentValue(_:in:)`` reports. A client that is not UTF-8 gets
     /// the newline from tmux as `_`, so the value is read with that character.
+    /// A rejected listing throws ``TmuxError/commandFailed(command:exitCode:reason:)``.
     public func environment(
         _ scope: EnvironmentScope = .global
     ) async throws(TmuxError) -> [TmuxEnvironmentVariable] {
         // The plain listing leaves a newline in a value indistinguishable from
         // the end of a line. The shell form quotes each value.
-        let reply = try await run(
-            TmuxCommand("show-environment", ["-s"] + scope.arguments).argumentsSpelledAsData)
-        guard reply.isSuccess else { return [] }
+        let command = TmuxCommand("show-environment", ["-s"] + scope.arguments)
+        let reply = try await run(command.argumentsSpelledAsData)
+        guard reply.isSuccess else { throw reply.failure(for: command) }
         return TmuxEnvironmentVariable.variables(shellListing: reply.text)
     }
 
