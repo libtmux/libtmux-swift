@@ -63,7 +63,7 @@ let package = Package(
     ]
         + [
             "ApiServer", "ApiSessions", "ApiWindows", "ApiPanes", "ApiNewSession",
-            "ApiNewWindow", "ApiSplitPane", "ApiQueryPanes", "ApiCapture",
+            "ApiNewWindow", "ApiSplitPane", "ApiQueryPanes", "ApiCapture", "ControlModeDemo",
         ].map { name in
             .executableTarget(
                 name: name,

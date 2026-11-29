@@ -510,6 +510,9 @@ let firstLine: String? = try await server.connected(attachingTo: "work") {
 }
 ```
 
+The [control mode demo][control-mode-demo] splits a window, sends input to a
+worker pane and prints the reply when tmux reports pane output.
+
 ### [`withTmuxError`][api-withtmuxerror]: typed errors across a scope
 
 Every call throws [`TmuxError`][api-tmuxerror], so typed throws work top to
@@ -700,8 +703,8 @@ user's authority, so grant them only to trusted clients.
 [`TmuxFixture`][mod-tmuxfixture] provisions a private tmux server for a test or
 benchmark and reaps it when the body returns, throws, or the process is killed.
 
-`withTmuxServer` hands the body a server with one `bootstrap` session on a
-socket under `/tmp/libtmux-swift-test/`:
+During a test, `withTmuxServer` hands the body a server with one `bootstrap`
+session on a socket under `/tmp/libtmux-swift-test/`.
 
 ```swift
 import LibTmux
@@ -951,6 +954,7 @@ Full documentation and sibling ports are at [libtmux.org](https://libtmux.org/).
 [MCP]: https://modelcontextprotocol.io
 [DocC]: https://www.swift.org/documentation/docc/
 [examples]: Examples/
+[control-mode-demo]: Examples/README.md#run-the-control-mode-demo
 [p-lib]: Sources/LibTmux/
 [p-ws]: Sources/TmuxWorkspace/
 [p-mcp]: Sources/LibTmuxMCP/

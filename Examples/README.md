@@ -10,6 +10,24 @@ fails the build when a documented block appears in no file below.
 $ uv run scripts/check_examples/check_examples.py
 ```
 
+## Run the control mode demo
+
+`ControlModeDemo` starts a private tmux server, attaches to the `demo`
+session, and splits its `jobs` window. It sends a line to the worker pane and
+reads its reply when tmux sends a `%output` notification.
+
+```console
+$ swift run --package-path Examples --force-resolved-versions ControlModeDemo
+Attached to demo
+jobs has 2 panes
+%output from worker
+Received hello from Swift
+```
+
+Use tmux 3.7 or newer. Set `LIBTMUX_TEST_TMUX` to the executable's absolute
+path to select a particular installation. The demo removes its private
+directory under `/tmp/libtmux-swift-dev/` when it exits.
+
 ## Why this is its own package
 
 `Examples/` depends on the library rather than living inside it, so an example
@@ -128,9 +146,9 @@ those files at the cited source revision. It includes every import and the
 entry point, together with `Standalone/Package.swift` for a consumer package.
 
 The `Api*` targets use the public `TmuxFixture` product. `withTmuxServer` starts
-a private server with a `bootstrap` session under `/tmp/libtmux-swift-test/`
-and cleans it up when the body returns or throws. Ordinary application code
-uses `Server` for its own socket; `ApiServer` demonstrates that constructor.
+a private server with a `bootstrap` session and cleans it up when the body
+returns or throws. `ApiServer` demonstrates how an application constructs a
+`Server` for its own socket.
 These examples use the fixture until their setup moves to ordinary server
 objects. A failed operation exits with a diagnostic after fixture cleanup.
 

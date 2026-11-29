@@ -131,6 +131,23 @@
         "libtmux-swift-api"
       ],
       "file": "Examples/Sources/ApiCapture/ApiCapture.swift"
+    },
+    {
+      "name": "ControlModeDemo",
+      "symbols": [
+        "Server.connected(attachingTo:_:)",
+        "ControlSession.notifications"
+      ],
+      "title": "Send a message to a worker pane over control mode",
+      "description": "Attach to a private session, split its window, and send the worker a line. A pane output notification wakes the reader, which captures the worker's rendered reply. Requires tmux 3.7 or newer.",
+      "requiresControlMode": true,
+      "expectedOutput": [
+        "Attached to demo",
+        "jobs has 2 panes",
+        "%output from worker",
+        "Received hello from Swift"
+      ],
+      "file": "Examples/Sources/ControlModeDemo/ControlModeDemo.swift"
     }
   ]
 }

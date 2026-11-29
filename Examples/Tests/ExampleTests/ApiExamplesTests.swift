@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TmuxFixture
 
 private struct ApiExampleManifest: Decodable {
     let schemaVersion: Int
@@ -12,6 +13,7 @@ private struct ApiExample: Decodable {
     let file: String
     let symbols: [String]
     let expectedOutput: [String]
+    let requiresControlMode: Bool?
 }
 
 @Suite("complete API programs", .timeLimit(.minutes(5)))
@@ -48,6 +50,8 @@ struct ApiExamplesTests {
             }
             let output = Pipe()
             process.standardOutput = output
+            let refusal = example.requiresControlMode == true && !laneSupportsControl ? Pipe() : nil
+            if let refusal { process.standardError = refusal }
             try process.run()
             defer {
                 if process.isRunning {
@@ -66,6 +70,14 @@ struct ApiExamplesTests {
                 decoding: output.fileHandleForReading.readDataToEndOfFile(),
                 as: UTF8.self
             )
+            if let refusal {
+                let message = String(
+                    decoding: refusal.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                #expect(process.terminationStatus == EXIT_FAILURE)
+                #expect(message.contains("requires tmux 3.7"))
+                #expect(printed.isEmpty)
+                continue
+            }
             #expect(process.terminationStatus == 0, "\(example.name) failed")
             #expect(
                 printed == example.expectedOutput.joined(separator: "\n") + "\n",
