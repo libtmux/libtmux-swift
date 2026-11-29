@@ -15,7 +15,7 @@ dev = [
   "pytest-asyncio>=1.0",
   "pyyaml>=6.0",
   "ruff>=0.17",
-  "ty>=0.0.101",
+  "ty==0.0.113",
 ]
 
 [tool.uv]
@@ -26,6 +26,9 @@ package = false
 # `uv lock --project scripts --check` gives the same answer on every machine.
 # A relative value needs uv 0.9.17 or newer.
 exclude-newer = "3 days"
+
+[tool.uv.exclude-newer-package]
+ty = false
 
 [tool.pytest.ini_options]
 testpaths = ["."]
