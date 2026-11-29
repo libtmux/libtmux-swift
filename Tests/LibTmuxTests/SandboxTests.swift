@@ -191,6 +191,16 @@ struct SandboxTests {
         #expect(!isTestRunner([]))
     }
 
+    @Test("a fixture opened by hand uses the development root and a test child uses the test root")
+    func fixtureSocketsFollowTheCaller() {
+        let demo = ["ControlModeDemo"]
+        #expect(fixtureSocketRoot(running: demo, in: [:]).path == "/tmp/libtmux-swift-dev")
+        #expect(
+            fixtureSocketRoot(running: demo, in: [sandboxMarker: "/ignored"]).path
+                == "/tmp/libtmux-swift-test")
+        #expect(fixtureSocketRoot(running: ["xctest"], in: [:]).path == "/tmp/libtmux-swift-test")
+    }
+
     @Test("an unmarked test run of our own fixture is refused, and nothing else is")
     func unmarkedRunsAreRefusedHere() {
         let own = "/work/libtmux-swift/Tests/TmuxFixture/TmuxSandbox.swift"

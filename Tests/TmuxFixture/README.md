@@ -34,8 +34,9 @@ holds one session, `bootstrap`, and `CancellationTests` makes this assertion.
 
 ## What the fixture does
 
-- **One server per call**, under `/tmp/libtmux-swift-test/`, with a bootstrap
-  session so the server has something to hold it open.
+- **One server per call.** `withTmuxServer` starts a server with a `bootstrap`
+  session. Its socket lives under `/tmp/libtmux-swift-test/` in a test or its
+  sandboxed children, and under `/tmp/libtmux-swift-dev/` in a program run by hand.
 - **Bounded concurrency.** It limits concurrent fixtures so the suite cannot
   exhaust processes or pseudo-terminals.
 - **Reaped.** The reaper refuses paths outside this port's test and development

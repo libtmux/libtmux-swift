@@ -34,7 +34,15 @@ private let sigpipeIgnoredOnce: Void = {
 /// for `libtmux-test-…` would see each other's servers, and anything sweeping up
 /// by prefix — this fixture's own reaper included — would kill a server it never
 /// started. Scoping the root means a stray socket always says whose it is.
-private let socketRoot = URL(fileURLWithPath: "/tmp/libtmux-swift-test")
+private let testSocketRoot = URL(fileURLWithPath: "/tmp/libtmux-swift-test")
+
+func fixtureSocketRoot(
+    running arguments: [String] = CommandLine.arguments,
+    in environment: [String: String] = ProcessInfo.processInfo.environment
+) -> URL {
+    if environment[sandboxMarker] != nil || isTestRunner(arguments) { return testSocketRoot }
+    return URL(fileURLWithPath: "/tmp/libtmux-swift-dev")
+}
 
 /// Runs `body` against a private tmux server and always kills it — including
 /// when this process is killed outright.
@@ -51,6 +59,7 @@ public func withTmuxServer<Result>(
 ) async throws -> Result {
     try await withTmuxFixtureCapacity {
         _ = sigpipeIgnoredOnce
+        let socketRoot = fixtureSocketRoot()
         let root = socketRoot.appendingPathComponent("\(UUID().uuidString.prefix(8))")
         // The shared root may already be there from an earlier case; this case's own
         // directory may not, so a collision fails here rather than putting two
@@ -168,7 +177,7 @@ public let namedSocketRoot: URL? = ProcessInfo.processInfo.environment["TMUX_TMP
     .map { URL(fileURLWithPath: $0) }
 
 func isAllowedNamedSocketRoot(_ root: URL) -> Bool {
-    let allowed = socketRoot.standardizedFileURL.resolvingSymlinksInPath().path
+    let allowed = testSocketRoot.standardizedFileURL.resolvingSymlinksInPath().path
     let candidate = root.standardizedFileURL.resolvingSymlinksInPath().path
     return candidate == allowed || candidate.hasPrefix("\(allowed)/")
 }
