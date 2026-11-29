@@ -20,6 +20,9 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Changed
 
+- `withTmuxServer(socketFileName:_:)` creates sockets under
+  `/tmp/libtmux-swift-dev/` for programs run by hand. Tests and their sandboxed
+  child processes use `/tmp/libtmux-swift-test/`.
 - `tmuxExecutablePath()` in `TmuxFixture` reads `LIBTMUX_TEST_TMUX` ahead of
   `LIBTMUX_TMUX_BIN`, `PATH` and the standard install locations, treating an
   empty or whitespace-only value in either variable as unset while keeping
