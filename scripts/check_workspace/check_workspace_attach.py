@@ -29,6 +29,7 @@ from functools import partial
 from pathlib import Path
 
 from owned_terminal import (
+    HANG_GUARD,
     Terminal,
     resolve_tmux,
     stop_server,
@@ -122,7 +123,7 @@ class Fixture:
             capture_output=True,
             text=True,
             check=True,
-            timeout=3,
+            timeout=HANG_GUARD,
         )
         return result.stdout.strip()
 

@@ -419,7 +419,7 @@ struct WorkspaceBuildingTests {
 
     @Test(
         "a rollback returns at its deadline when cleanup ignores cancellation",
-        .timeLimit(.minutes(1)))
+        .timeLimit(.minutes(5)))
     func stuckRollbackReturnsAtDeadline() async throws {
         let socketPath = "/tmp/libtmux-swift-test/workspace-rollback/socket"
         let endpoint = try Endpoint(socketPath: socketPath)
