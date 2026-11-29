@@ -15,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 COPIED = (
+    ".mise.toml",
     *CHECK.RANGE_PAGES,
     *CHECK.FLOOR_PAGES,
     CHECK.CONTRIBUTING,
@@ -429,3 +430,31 @@ def test_a_job_that_builds_tmux_itself_is_flagged(tree: Tree, name: str) -> None
         rebuilt.append(part)
     path.write_text("".join(rebuilt))
     assert tree.flags(f"the {name} job does not build tmux with the shared")
+
+
+def test_swift_override_reaches_each_job(tree: Tree) -> None:
+    """A dispatched toolchain must override the checkout's default in every step."""
+    tree.edit(
+        CI,
+        "MISE_SWIFT_VERSION: ${{ matrix.swift }}",
+        "MISE_SWIFT_VERSION: pinned",
+        2,
+    )
+    assert tree.flags("planned Swift toolchain")
+
+
+def test_swift_installer_is_pinned(tree: Tree) -> None:
+    """An installer update must be a reviewed commit."""
+    tree.edit(
+        CI,
+        "jdx/mise-action@9149ea85001c7435d5a66bb127d6a1b6227cb0a5",
+        "jdx/mise-action@main",
+        2,
+    )
+    assert tree.flags("pinned mise-action")
+
+
+def test_the_default_swift_matches_mise(tree: Tree) -> None:
+    """The formatter in CI must be the one contributors run locally."""
+    tree.edit(".mise.toml", 'swift = "6.2.4"', 'swift = "6.2.1"')
+    assert tree.flags("default Swift differs")

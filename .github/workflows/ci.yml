@@ -90,6 +90,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.refusal_planned == 'true'
     runs-on: ubuntu-24.04
+    env:
+      MISE_SWIFT_VERSION: ${{ matrix.swift }}
     permissions:
       contents: read
     timeout-minutes: 30
@@ -132,9 +134,12 @@ jobs:
           restore-keys: swiftpm-linux-
 
       - name: Set up Swift
-        uses: swift-actions/setup-swift@v2
+        uses: jdx/mise-action@9149ea85001c7435d5a66bb127d6a1b6227cb0a5 # v5.0.0
         with:
-          swift-version: ${{ matrix.swift }}
+          install_args: swift
+
+      - name: Record the Swift toolchain
+        run: swift --version
 
       - name: Report the refused tmux
         env:
@@ -159,6 +164,8 @@ jobs:
     name: ${{ matrix.os }} / tmux ${{ matrix.tmux }} / swift ${{ matrix.swift }}
     needs: plan
     runs-on: ${{ matrix.os }}
+    env:
+      MISE_SWIFT_VERSION: ${{ matrix.swift }}
     permissions:
       contents: read
     # Real tmux, real waits: a case that parks a thread is one a Swift Testing
@@ -222,9 +229,9 @@ jobs:
           restore-keys: swiftpm-linux-
 
       - name: Set up Swift
-        uses: swift-actions/setup-swift@v2
+        uses: jdx/mise-action@9149ea85001c7435d5a66bb127d6a1b6227cb0a5 # v5.0.0
         with:
-          swift-version: ${{ matrix.swift }}
+          install_args: swift
 
       # Pinned by commit: v3.24, https://github.com/mxschmitt/action-tmate/commit/35b54af.
       # Only a dispatch gets here, and the plan allows one leg to.
@@ -245,13 +252,9 @@ jobs:
           Tools/McpSwap/Sources/McpSwapCore Tools/McpSwap/Sources/McpSwap
           Tools/McpSwap/Tests Package.swift Tools/McpSwap/Package.swift
 
-      # Examples render in fixed-width boxes. The formatter covers the Swift
-      # it reaches; this covers README and DocC fences and `///` code, which
-      # it leaves alone.
       - name: Check example width
-        run: |
-          python3 Scripts/check_example_width.py --self-test
-          python3 Scripts/check_example_width.py
+        if: runner.os == 'Linux' && matrix.repo_checks
+        uses: libtmux/.github/actions/check-example-width@f6d377157793398319778a7de925226dab165f2f
 
       - name: Test the private MCP swap tool
         if: runner.os == 'Linux' && matrix.repo_checks

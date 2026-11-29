@@ -312,6 +312,11 @@ for it is highly limited: no job builds or tests there, so a macOS-only
 regression is not caught before merge. Run the suite on a Mac when a change
 touches Darwin handling.
 
+CI's default Swift matches the exact version in `.mise.toml`. A custom
+dispatch can select another toolchain; the plan passes that version to mise
+for the whole job. `scripts/ci_plan/check_ci.py` holds the default and the
+job-wide override to those choices.
+
 Formatting, against `.swift-format` at the root — four spaces, 100 columns,
 and 80 under `Examples/`, whose own `.swift-format` applies there:
 
@@ -414,18 +419,15 @@ the network, so it passes before the documentation publishes:
 $ uv run scripts/check_readme_links/check_readme_links.py
 ```
 
-Code a reader sees stays within 80 columns: fences in the README and DocC
-pages, `///` doc-comment code, and the example programs. The formatter covers
-the Swift it reaches; this covers the rest. `--self-test` proves the check can
-fail, and `.github/example-width.toml` lists the files and any line allowed to
-run wider:
+Code a reader sees stays within 80 columns: Markdown fences, `///` code,
+and the example programs. CI runs the shared
+[check-example-width action](https://github.com/libtmux/.github/tree/f6d377157793398319778a7de925226dab165f2f/actions/check-example-width).
+Its tests plant failures beside clean controls. The config is
+`.github/example-width.toml`; run the same pinned checker locally:
 
 ```console
-$ python3 Scripts/check_example_width.py --self-test
-```
-
-```console
-$ python3 Scripts/check_example_width.py
+$ uv run \
+    https://raw.githubusercontent.com/libtmux/.github/f6d377157793398319778a7de925226dab165f2f/actions/check-example-width/check_example_width.py
 ```
 
 Every socket this repository names by literal lives under one of this port's

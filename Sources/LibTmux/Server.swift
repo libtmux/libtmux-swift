@@ -305,7 +305,9 @@ public struct Server: Sendable, Hashable {
     ///
     /// ```swift
     /// let server = try Server()
-    /// let sessions = try await server.sessions()
+    /// for session in try await server.sessions() {
+    ///     print(session.name, session.windowCount)
+    /// }
     /// ```
     ///
     /// - Parameters:

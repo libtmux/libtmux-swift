@@ -1,7 +1,7 @@
 # check_examples
 
-Fails when a `swift` fence in the root README, a product README or the DocC
-catalogue is not also a file under `Examples/Sources/`, so a documented example
+Fails when a `swift` fence in the root README, a product README, the DocC
+catalogue or a `///` doc comment is not also a file under `Examples/Sources/`, so a documented example
 is compiled code.
 
 It reports which examples a test under `Examples/Tests/` calls, and

@@ -66,6 +66,7 @@ The reader-facing Swift documentation is scanned:
 | top-level `README.md` | `Benchmarks/README.md` |
 | the product READMEs under `Sources/` | |
 | every `Sources/**/*.docc/*.md` | |
+| `swift` fences in `Sources/**/*.swift` doc comments | |
 
 Two more things the check does not do:
 

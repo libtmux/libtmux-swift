@@ -47,16 +47,17 @@ struct ChangingTests {
         }
     }
 
-    @Test("sendKeys presses Enter for a key name and types it for a literal one")
+    @Test("sendKeys presses Enter as a key and types a literal Enter")
     func sendKeysTypesIntoAPane() async throws {
         try await withTmuxServer { server in
             let pane = try #require(try await server.panes().first)
             try await typeIntoAPane(server, pane)
             let typed = try await waitUntil {
                 let lines = try await server.capture(pane)
-                return lines.contains("hello") && lines.contains { $0.hasSuffix("Enter") }
+                let hasEnter = lines.contains { $0.hasSuffix("Enter") }
+                return lines.contains("hello") && hasEnter
             }
-            #expect(typed, "the pane never showed the output and the typed word")
+            #expect(typed, "the pane never showed hello and the typed Enter")
         }
     }
 

@@ -1,5 +1,5 @@
 # Code a reader sees in rendered documentation stays within `width` columns.
-# Enforced by Scripts/check_example_width.py; see the Examples section of
+# Enforced by the shared check-example-width action; see Examples in
 # .github/WRITING.md.
 width = 80
 
@@ -8,7 +8,6 @@ sources = ["Examples/**/*.swift"]
 doc_comments = ["Sources/**/*.swift"]
 allow_ceiling = 2
 shared_digest = "28b74bae1f7a06731fea5a150cbde4430179b7788b7564ea1644c3951df8531b"
-checker_digest = "eb87afceb3fc8f11ef5a478cd38f901ef3950e89ff94fbe0ca281c0cfc1a0e2e"
 
 [[exclude]]
 glob = "Examples/Package.resolved"

@@ -27,7 +27,10 @@ public func typeIntoAPane(_ server: Server, _ pane: Pane) async throws {
     try await server.sendKeys(["Enter"], to: pane, literally: true)
 }
 
-public func moveAPaneEdge(_ server: Server, _ pane: Pane) async throws -> Pane? {
+public func moveAPaneEdge(
+    _ server: Server,
+    _ pane: Pane
+) async throws -> Pane? {
     try await server.resize(pane, width: 30)
     try await server.resize(pane, by: 5, toward: .left)
     return try await server.refresh(pane)

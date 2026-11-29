@@ -189,7 +189,8 @@ the same brevity and upkeep bar.
 
 ## Code blocks
 
-Shell fences follow the [shared code-block rules](https://github.com/libtmux/.github/blob/main/WRITING.md#commands-and-code).
+Shell fences follow the
+[shared code-block rules](https://github.com/libtmux/.github/blob/main/WRITING.md#code-blocks).
 
 ## Examples
 
@@ -250,19 +251,22 @@ Change it in all of them together.
 - **Hard limit:** swift-format, configured in `.swift-format` with
   `lineLength`; `Examples/.swift-format` copies it and lowers only that key
   to 80 for the example directories, and
-  `swift format --in-place --recursive Examples` applies it. The width check
-  is `python3 Scripts/check_example_width.py`.
+  `swift format format --in-place --recursive Examples` applies it. The
+  width check runs through the shared
+  [check-example-width action](https://github.com/libtmux/.github/tree/main/actions/check-example-width).
 - **Not formatted:** the code in `///` doc-comment fences and in comments,
   and every Markdown file, READMEs and DocC pages included; the width check
   holds them to 80.
 - **Runs, compiles, exempt:** an example runs when a test in
   `Examples/Tests/` calls its function, and compiles when nothing calls it.
   It is exempt when it is a manifest excerpt listed by name in
-  `MANIFEST_EXCERPTS` in `Scripts/check_examples.py`.
+  `MANIFEST_EXCERPTS` in
+  `scripts/check_examples/check_examples.py`.
 - **Compared output and copied blocks:** output a test compares never
   breaks. A fence is a copy of an `Examples/` function, so fix the function
-  and re-copy the block by hand; `python3 Scripts/check_examples.py` reports
-  each copy that drifted and has no `--fix`.
+  and re-copy the block by hand.
+  `uv run scripts/check_examples/check_examples.py` reports each copy that
+  drifted and has no `--fix`.
 
 Bad, over 80:
 
@@ -277,4 +281,3 @@ Good, the argument on its own line:
     ///     attachingTo: "main"
     /// ) { server, _ in
 ```
-

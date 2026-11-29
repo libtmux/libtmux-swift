@@ -47,7 +47,8 @@ struct ApiExamplesTests {
             let file = ".build/debug/\(example.name)"
             process.executableURL = examples.appendingPathComponent(file)
             process.environment = ProcessInfo.processInfo.environment.filter {
-                $0.key != "TMUX" && $0.key != "TMUX_PANE" && !$0.key.hasPrefix("LIBTMUX_SOCKET")
+                $0.key != "TMUX" && $0.key != "TMUX_PANE"
+                    && !$0.key.hasPrefix("LIBTMUX_SOCKET")
             }
             let output = Pipe()
             process.standardOutput = output
