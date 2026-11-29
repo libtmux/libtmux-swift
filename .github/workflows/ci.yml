@@ -265,21 +265,21 @@ jobs:
       # instead of whatever the runner carries.
       - name: Check the format of the scripts
         if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --locked --group dev ruff format --check scripts
+        run: uv run --project scripts --python 3.12 --locked --group dev ruff format --check scripts
 
       - name: Lint the scripts
         if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --locked --group dev ruff check scripts
+        run: uv run --project scripts --python 3.12 --locked --group dev ruff check scripts
 
       - name: Check the types of the scripts
         if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --locked --group dev ty check --project scripts
+        run: uv run --project scripts --python 3.12 --locked --group dev ty check --project scripts --error-on-warning
 
       - name: Test the scripts
         if: runner.os == 'Linux' && matrix.repo_checks
         env:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
-        run: uv run --project scripts --locked --group dev pytest scripts
+        run: uv run --project scripts --python 3.12 --locked --group dev pytest scripts
 
       # The examples package compiles every documented example, so one that no
       # longer builds fails the job below. This checks the other half: that the
