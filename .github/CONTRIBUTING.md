@@ -434,7 +434,7 @@ Suite time limits are backstops, as the section above explains, and this check
 refuses a suite whose limit is shorter than five minutes:
 
 ```console
-$ python3 Scripts/check_time_limits.py
+$ uv run scripts/check_time_limits/check_time_limits.py
 ```
 
 Every continuation the library suspends can be resumed by cancelling it:

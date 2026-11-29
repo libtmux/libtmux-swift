@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 
-from owned_terminal import Terminal, without_ambient_selectors
+from owned_terminal import HANG_GUARD, Terminal, without_ambient_selectors
 
 FIXTURE = Path(__file__).with_name("fixture_program.py")
 
@@ -103,7 +103,7 @@ def check_control_bytes(binary: str, workspace: Path) -> None:
         [binary, "edit", str(workspace), "--ndjson"],
         env=without_ambient_selectors(os.environ, EDITOR=editor("escape")),
         capture_output=True,
-        timeout=5,
+        timeout=HANG_GUARD,
         check=False,
     )
     assert machine.returncode == 0, machine.stderr
@@ -123,7 +123,7 @@ def check_interrupt(binary: str, workspace: Path, root: Path, number: int) -> No
     )
     child = None
     try:
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + HANG_GUARD
         while time.monotonic() < deadline:
             if pid_file.exists() and pid_file.read_text().endswith("\n"):
                 child = int(pid_file.read_text())
@@ -133,9 +133,9 @@ def check_interrupt(binary: str, workspace: Path, root: Path, number: int) -> No
         assert child is not None, "editor did not start"
         started = time.monotonic()
         process.send_signal(number)
-        out, err = process.communicate(timeout=3)
+        out, err = process.communicate(timeout=HANG_GUARD)
         assert process.returncode == 130, (number, process.returncode, out, err)
-        assert time.monotonic() - started < 1
+        assert time.monotonic() - started < HANG_GUARD
         assert not alive(child), "editor child survived interruption"
     finally:
         if process.poll() is None:

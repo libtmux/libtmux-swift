@@ -17,7 +17,7 @@ import Testing
 /// afterwards, because the suite runs hundreds of cases at once on a pool of
 /// as many threads as the machine has cores, and a case that holds one of them
 /// delays the cases that wait on a deadline of their own.
-@Suite("MCP documentation", .timeLimit(.minutes(1)))
+@Suite("MCP documentation", .timeLimit(.minutes(5)))
 struct ReadmeDocumentationTests {
     private static let toolPages = "https://libtmux.org/en/swift/latest/mcp/tools/"
 

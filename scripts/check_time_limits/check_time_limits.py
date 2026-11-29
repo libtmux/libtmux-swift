@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
 """Require every suite `.timeLimit` to be a backstop of at least five minutes.
 
 `CONTRIBUTING.md` sizes the limit against the queue a test waits in, not
@@ -8,7 +12,7 @@ is quick alone can report much longer inside the suite.
 A short limit fails unrelated cases on every platform, and the
 failure reads as a hang in whichever test the queue happened to reach.
 
-    python3 Scripts/check_time_limits.py
+    uv run scripts/check_time_limits/check_time_limits.py
 
 It reads `.timeLimit(.minutes(N))` and `.timeLimit(.seconds(N))` under `Tests/`
 and `Examples/Tests/`. A limit written some other way is not seen.
@@ -20,7 +24,7 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 MINIMUM_SECONDS = 300
 LIMIT = re.compile(r"\.timeLimit\(\s*\.(minutes|seconds)\((\d+)\)\s*\)")

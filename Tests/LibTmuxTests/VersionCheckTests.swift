@@ -732,7 +732,7 @@ struct VersionCheckLaneTests {
     }
 }
 
-@Suite("control attach version fence", .timeLimit(.minutes(1)))
+@Suite("control attach version fence", .timeLimit(.minutes(5)))
 struct ControlAttachFenceTests {
     /// A stand-in for tmux that reports 3.8 to the probe, attaches a control
     /// client, and answers the first command sent over it as a daemon that

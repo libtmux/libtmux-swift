@@ -17,7 +17,7 @@ import TmuxFixture
 ///
 /// Serialized because the cases reason about descriptor numbers, which every
 /// case in the process shares.
-@Suite("descriptor drain", .serialized, .timeLimit(.minutes(1)))
+@Suite("descriptor drain", .serialized, .timeLimit(.minutes(5)))
 struct DescriptorDrainTests {
     @Test("a closed descriptor's number is never read by a leftover reader")
     func reusedDescriptorKeepsItsBytes() throws {

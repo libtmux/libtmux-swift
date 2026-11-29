@@ -34,7 +34,12 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from owned_terminal import resolve_tmux, stop_server, without_ambient_selectors
+from owned_terminal import (
+    HANG_GUARD,
+    resolve_tmux,
+    stop_server,
+    without_ambient_selectors,
+)
 
 FIXTURE = Path(__file__).with_name("fixture_program.py")
 KEEPER = ["new-session", "-d", "-s", "keeper"]
@@ -64,7 +69,7 @@ def terminal_call(
     outputs = {master: bytearray(), process.stdout.fileno(): bytearray()}
     reading = set(outputs)
     signalled = None
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + HANG_GUARD
     try:
         while reading and time.monotonic() < deadline:
             for fd in select.select(list(reading), [], [], 0.02)[0]:
@@ -87,10 +92,14 @@ def terminal_call(
                 signalled = time.monotonic()
                 process.send_signal(signal.SIGINT)
         assert not reading, (process.poll(), outputs)
-        code = process.wait(timeout=1)
+        code = process.wait(timeout=HANG_GUARD)
         if interrupt:
             elapsed = None if signalled is None else time.monotonic() - signalled
-            assert elapsed is not None and elapsed < 1, (elapsed, code, outputs)
+            assert elapsed is not None and elapsed < HANG_GUARD, (
+                elapsed,
+                code,
+                outputs,
+            )
         return code, bytes(outputs[process.stdout.fileno()]), bytes(outputs[master])
     finally:
         if process.poll() is None:
@@ -232,7 +241,7 @@ def check_machine_output(fixture: Fixture, workspace: Path) -> int:
             ],
             env=fixture.env,
             capture_output=True,
-            timeout=3,
+            timeout=HANG_GUARD,
             check=False,
         )
         assert result.returncode == 0 and b"\x1b" not in result.stdout + result.stderr

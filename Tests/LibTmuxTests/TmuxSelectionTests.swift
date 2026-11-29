@@ -5,7 +5,7 @@ import Testing
 
 /// Which tmux a run uses: `LIBTMUX_TEST_TMUX`, then `LIBTMUX_TMUX_BIN`, then `PATH`,
 /// then the install locations.
-@Suite("tmux selection", .timeLimit(.minutes(1)))
+@Suite("tmux selection", .timeLimit(.minutes(5)))
 struct TmuxSelectionTests {
     @Test("a tmux on PATH is used over an installed one")
     func pathBeatsInstalledLocations() throws {

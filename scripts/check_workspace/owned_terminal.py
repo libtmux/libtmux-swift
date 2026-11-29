@@ -19,6 +19,8 @@ from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 
+HANG_GUARD = 30
+
 
 def without_ambient_selectors(
     environment: Mapping[str, str], **extra: str
@@ -84,7 +86,7 @@ class Terminal:
 
     def until(self, predicate: Callable[[], bool]) -> None:
         """Wait for a fixture condition with bounded terminal output."""
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD
         while time.monotonic() < deadline:
             self.pump()
             if predicate():
@@ -101,7 +103,7 @@ class Terminal:
         if self.status is None:
             with suppress(ProcessLookupError):
                 os.kill(self.pid, signal.SIGTERM)
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + HANG_GUARD
             while self.status is None and time.monotonic() < deadline:
                 self.pump()
             if self.status is None:

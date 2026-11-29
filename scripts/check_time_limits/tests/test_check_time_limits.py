@@ -5,7 +5,7 @@ from __future__ import annotations
 import runpy
 from pathlib import Path
 
-CHECK = runpy.run_path(Path(__file__).parents[1] / "check_time_limits.py")
+CHECK = runpy.run_path(str(Path(__file__).parents[1] / "check_time_limits.py"))
 
 SHORT_LIMITS = CHECK["short_limits"]
 
