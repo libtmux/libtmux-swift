@@ -107,11 +107,15 @@ struct CaptureSinceTests {
     func forwardScanRetriesOutputRace() async throws {
         try await withTmuxServer { fixture in
             let pane = try await bootstrapPane(fixture)
-            try await fixture.run(
-                "stty -echo; \(fixture.shellInvocation) wait-for -S forward-scan-ready",
-                in: pane
-            )
+            let tmux = fixture.shellInvocation
+            let script =
+                "printf '\\033c'; \(tmux) wait-for -S forward-scan-ready; "
+                + "\(tmux) wait-for forward-scan-start; "
+                + "printf '\\nforward-raced\\n'; \(tmux) wait-for -S forward-scan-raced; "
+                + "\(tmux) wait-for forward-scan-release"
+            try await fixture.respawn(pane, running: [script])
             try await fixture.wait(for: "forward-scan-ready")
+            try await fixture.clearHistory(pane)
             let started = try await fixture.capture(pane, since: nil)
             let transport = CaptureRecordingTransport()
             let server = Server(
@@ -120,11 +124,7 @@ struct CaptureSinceTests {
                 transport: transport
             )
             await transport.beforeNextCapture { () async throws in
-                try await fixture.run(
-                    "printf '\\nforward-raced\\n'; "
-                        + "\(fixture.shellInvocation) wait-for -S forward-scan-raced",
-                    in: pane
-                )
+                try await fixture.signal("forward-scan-start")
                 try await fixture.wait(for: "forward-scan-raced")
             }
             var visited: [String] = []
@@ -143,6 +143,7 @@ struct CaptureSinceTests {
             #expect(!result.linesMissed)
             #expect(visited.contains("forward-raced"))
             #expect(await transport.captureLimits.count == 2)
+            try await fixture.signal("forward-scan-release")
         }
     }
 
