@@ -5,6 +5,6 @@
   ],
   "refused": ["3.0a", "3.1c", "3.2a", "3.3"],
   "clients": {"legacy": "3.3a", "legacy_through": "3.5", "current": "3.6"},
-  "swift": "6.2",
+  "swift": "6.2.4",
   "version_checks": "3.7b"
 }

@@ -31,9 +31,7 @@ matches the same code nested inside a function:
 ```swift
 public func travelling(_ server: Server) async throws -> [Pane] {
     let expression = try FilterExpr<Pane>.where(
-        \.currentCommand,
-        .isIn(["nvim", "vim"])
-    )
+        \.currentCommand, .isIn(["nvim", "vim"]))
     let matching = try await server.panes().filter(expression)
     return matching
 }
@@ -68,6 +66,7 @@ The reader-facing Swift documentation is scanned:
 | top-level `README.md` | `Benchmarks/README.md` |
 | the product READMEs under `Sources/` | |
 | every `Sources/**/*.docc/*.md` | |
+| `swift` fences in `Sources/**/*.swift` doc comments | |
 
 Two more things the check does not do:
 
@@ -137,7 +136,11 @@ objects. A failed operation exits with a diagnostic after fixture cleanup.
 Run a complete program from this checkout:
 
 ```console
-$ swift run --package-path Examples --jobs 5 --force-resolved-versions ApiCapture
+$ swift run \
+    --package-path Examples \
+    --jobs 5 \
+    --force-resolved-versions \
+    ApiCapture
 ```
 
 The native test suite spawns the compiled entry points and checks their exact

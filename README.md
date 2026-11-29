@@ -196,9 +196,7 @@ predicate stays in your code:
 
 ```swift
 let expression = try FilterExpr<Pane>.where(
-    \.currentCommand,
-    .isIn(["nvim", "vim"])
-)
+    \.currentCommand, .isIn(["nvim", "vim"]))
 let matching = try await server.panes().filter(expression)
 ```
 
@@ -237,12 +235,10 @@ pane:
 ```swift
 import LibTmux
 
-let session = try await server.newSession(named: "work", windowName: "editor")
+let session = try await server.newSession(
+    named: "work", windowName: "editor")
 _ = try await server.setOption(
-    "@purpose",
-    to: "development",
-    scope: .session(session)
-)
+    "@purpose", to: "development", scope: .session(session))
 let logs = try await server.newWindow(in: session, named: "logs").window
 let pane = try await server.splitWindow(logs, direction: .right)
 try await server.run("tail -f /tmp/build.log", in: pane)
@@ -364,7 +360,8 @@ stop at:
 
 ```swift
 let ready = try RegexPattern("Listening on")
-let failed = try RegexPattern("EADDRINUSE|error", options: [.caseInsensitive])
+let failed = try RegexPattern(
+    "EADDRINUSE|error", options: [.caseInsensitive])
 let waited = try await server.waitForOutput(
     in: pane,
     matching: [ready],
@@ -500,8 +497,9 @@ A connection reports what changed without being asked. It needs tmux 3.7 or
 newer; an older daemon refuses it before anything attaches:
 
 ```swift
-let firstLine: String? = try await server.connected(attachingTo: "work") {
-    server, events in
+let line: String? = try await server.connected(
+    attachingTo: "work"
+) { _, events in
     for try await notification in events.notifications
     where notification.name == "output" {
         return notification.arguments

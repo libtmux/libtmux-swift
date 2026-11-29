@@ -46,3 +46,32 @@ def test_imports_do_not_vouch_for_code_that_is_not_there() -> None:
     """The lines after the imports still have to be in an example."""
     assert homes("import LibTmux", "", "somethingElse()") == []
     assert homes("import LibTmux") == []
+
+
+def test_doc_comment_sources_are_scanned() -> None:
+    """An unmapped Swift fence in a public doc comment must reach the gate."""
+    sources = set((CHECK_EXAMPLES["ROOT"] / "Sources").rglob("*.swift"))
+
+    assert sources
+    assert sources <= set(CHECK_EXAMPLES["DOCUMENTS"])
+
+
+def test_doc_comment_fences_keep_code_indentation(tmp_path: Path) -> None:
+    """Remove comment markers while preserving the block a consumer must hold."""
+    source = tmp_path / "Reader.swift"
+    source.write_text(
+        "struct Reader {\n"
+        "    /// ```swift\n"
+        "    /// for item in values {\n"
+        "    ///     print(item)\n"
+        "    /// }\n"
+        "    /// ```\n"
+        "    /// ```text\n"
+        "    /// printed output\n"
+        "    /// ```\n"
+        "}\n"
+    )
+
+    assert CHECK_EXAMPLES["blocks_of"](source) == [
+        "for item in values {\n    print(item)\n}"
+    ]

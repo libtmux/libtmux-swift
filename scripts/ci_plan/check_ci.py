@@ -22,6 +22,7 @@ import argparse
 import pathlib
 import re
 import sys
+import tomllib
 from typing import Any
 
 import ci_plan as plan
@@ -260,6 +261,25 @@ def _check_tmate_step(step: dict[str, Any]) -> str:
     return ""
 
 
+def _check_swift_job(job: dict[str, Any], name: str) -> list[str]:
+    """Hold installation and later commands to the toolchain the plan selected."""
+    problems: list[str] = []
+    if _mapping(job.get("env")).get("MISE_SWIFT_VERSION") != "${{ matrix.swift }}":
+        problems.append(f"the {name} job does not use the planned Swift toolchain")
+    installers = [
+        step
+        for step in _steps(job)
+        if str(step.get("uses", "")).startswith("jdx/mise-action@")
+    ]
+    if len(installers) != 1 or not re.fullmatch(
+        r"jdx/mise-action@[0-9a-f]{40}", str(installers[0].get("uses", ""))
+    ):
+        problems.append(f"the {name} job needs one pinned mise-action")
+    elif _mapping(installers[0].get("with")).get("install_args") != "swift":
+        problems.append(f"the {name} job's mise-action must install only Swift")
+    return problems
+
+
 def check_ci(text: str, manifest: plan.Manifest) -> list[str]:
     """Return what is wrong with ci.yml."""
     code = _code(text)
@@ -303,6 +323,7 @@ def check_ci(text: str, manifest: plan.Manifest) -> list[str]:
         job = jobs.get(name, {})
         if _mapping(job.get("strategy")).get("matrix") != wanted:
             problems.append(f"the {name} job does not take its matrix from the plan")
+        problems += _check_swift_job(job, name)
         if not any(
             str(step.get("uses", "")).startswith(BUILD_TMUX) for step in _steps(job)
         ):
@@ -342,6 +363,9 @@ def check(root: pathlib.Path) -> list[str]:
     """Return every disagreement between the manifest, the docs and the workflows."""
     manifest = plan.load_manifest(root / "scripts/ci_plan/tmux-matrix.json")
     problems = check_docs(root, manifest)
+    mise = tomllib.loads((root / ".mise.toml").read_text())
+    if _mapping(mise.get("tools")).get("swift") != manifest.swift:
+        problems.append("the CI manifest's default Swift differs from .mise.toml")
     workflows = root / WORKFLOWS
     problems += check_ci((workflows / "ci.yml").read_text(), manifest)
     problems += [
