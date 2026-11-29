@@ -28,6 +28,9 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Fixed
 
+- `Server.withControlMode(attachingTo:_:)` keeps the connection open when tmux
+  splits multi-byte pane output inside a character. Pane-output lines tolerate
+  a partial character; other control lines still reject invalid UTF-8.
 - `Server.environment(_:)` and `Server.environmentValue(_:in:)` return
   dollar signs and literal backslashes as stored on tmux 3.4. (#159)
 - `Server.killServer()` returns once the daemon has stopped accepting
@@ -58,6 +61,10 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Development
 
+- Live tests wait for readiness events and use hang guards for process startup
+  and positive waits. The suite-limit gate rejects literal limits below five
+  minutes. The forward-capture race test starts its script in a respawned pane,
+  so typed setup no longer changes its capture count with executable path length.
 - The support scripts moved from `Scripts/` to `scripts/<name>/`, each with a
   README and tests. They are typed Python run with `uv`, and CI runs
   `ruff format`, `ruff check`, `ty` and `pytest` over them.
