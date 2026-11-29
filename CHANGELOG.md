@@ -20,6 +20,10 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Changed
 
+- Examples use an 80-column formatter and the shared width check. Swift
+  fences in doc comments map to the same consumer sources as README and DocC
+  examples. CI's default toolchain matches `.mise.toml`; custom dispatches
+  select their requested Swift version for the whole job.
 - `tmuxExecutablePath()` in `TmuxFixture` reads `LIBTMUX_TEST_TMUX` ahead of
   `LIBTMUX_TMUX_BIN`, `PATH` and the standard install locations, treating an
   empty or whitespace-only value in either variable as unset while keeping
