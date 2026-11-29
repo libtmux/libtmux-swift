@@ -5,10 +5,9 @@ Drive tmux from Swift.
 > Important: Releases are numbered `0.1.N`, and each release increments `N`.
 > The API is not settled: any release may change or remove exported
 > identifiers, and the changelog marks each break. Pin an exact version to
-> avoid one. What this package claims about tmux is tested against
-> releases 3.3a through 3.8, and master: 3.3a and 3.8 on every push, and the
-> rest when a release is tagged. What has not settled is the Swift surface
-> around that.
+> avoid one. Pull requests and pushes to `master` test tmux 3.3a and 3.8.
+> Release tags and full CI runs test the supported versions and pinned tmux
+> master.
 
 ## Overview
 
