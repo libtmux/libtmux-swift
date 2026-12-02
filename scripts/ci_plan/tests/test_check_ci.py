@@ -377,9 +377,9 @@ def test_a_raw_apt_get_in_a_composite_action_is_flagged(tree: Tree) -> None:
 
 
 def test_the_shared_actions_are_pinned_in_this_repository(tree: Tree) -> None:
-    """Every `libtmux/.github` action in ci.yml names a full commit."""
+    """Every `libtmux` org action in ci.yml names a full commit."""
     text = (tree.root / CI).read_text()
-    assert "libtmux/.github/actions/build-tmux@" in text
+    assert "libtmux/setup-tmux@" in text
     assert CHECK.check_shared_actions(text, CI) == []
 
 
@@ -404,28 +404,28 @@ def test_a_comment_that_names_an_unpinned_action_is_not_flagged() -> None:
 
 
 def test_an_unpinned_shared_action_in_ci_is_flagged(tree: Tree) -> None:
-    """Moving the build-tmux pin to a branch fails the check."""
+    """Moving the setup-tmux pin to a branch fails the check."""
     path = tree.root / CI
     path.write_text(
         re.sub(
-            r"(libtmux/\.github/actions/build-tmux@)[0-9a-f]{40}",
+            r"(libtmux/setup-tmux@)[0-9a-f]{40}",
             r"\1main",
             path.read_text(),
             count=1,
         )
     )
-    assert tree.flags("libtmux/.github/actions/build-tmux at main, not a full commit")
+    assert tree.flags("libtmux/setup-tmux at main, not a full commit")
 
 
 @pytest.mark.parametrize("name", ["test", "refusal"])
 def test_a_job_that_builds_tmux_itself_is_flagged(tree: Tree, name: str) -> None:
-    """Both jobs take their tmux from the shared action."""
+    """Both jobs take their tmux from libtmux/setup-tmux."""
     path = tree.root / CI
     parts = re.split(r"(?m)^(  [a-z]+:\s*)$", path.read_text())
     rebuilt = []
     for index, part in enumerate(parts):
         if index > 1 and parts[index - 1].strip() == f"{name}:":
-            part = part.replace("build-tmux@", "build-tmux-local@")
+            part = part.replace("setup-tmux@", "setup-tmux-local@")
         rebuilt.append(part)
     path.write_text("".join(rebuilt))
-    assert tree.flags(f"the {name} job does not build tmux with the shared")
+    assert tree.flags(f"the {name} job does not install tmux with libtmux/setup-tmux")

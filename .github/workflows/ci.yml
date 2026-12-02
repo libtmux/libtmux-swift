@@ -109,20 +109,22 @@ jobs:
       # and a long path wraps the command line they type.
       - name: Build tmux ${{ matrix.tmux }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.tmux }}
+          version: ${{ matrix.tmux }}
           prefix: /home/runner/tmux-${{ matrix.tmux }}
+          add-to-path: false
 
       # tmux 3.0a and 3.1c keep the client's stdout open from the daemon, so
       # the refusal also runs with a client that is at the floor: the old
       # binary as its own client only exercises the client rejecting -N.
       - name: Build the tmux ${{ matrix.client }} client
         id: client
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.client }}
+          version: ${{ matrix.client }}
           prefix: /home/runner/tmux-${{ matrix.client }}
+          add-to-path: false
 
       - name: Restore the SwiftPM cache
         uses: actions/cache@v6
@@ -188,17 +190,18 @@ jobs:
         with:
           version: "0.12.0"
 
-      # A release in the table builds from its checksummed archive, and any
-      # other ref from the commit it resolves to. The action caches the build
-      # and installs what it links. The install prefix stays short: cases type
-      # the tmux path into a pane, and a long path wraps the command line they
-      # type, which changes what the capture cases read back.
+      # A release in the table installs from a checksummed prebuilt or source
+      # archive, and any other ref from the commit it resolves to. The action
+      # caches the installation. The install prefix stays short: cases type the
+      # tmux path into a pane, and a long path wraps the command line they type,
+      # which changes what the capture cases read back.
       - name: Build tmux ${{ matrix.tmux }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.ref }}
+          version: ${{ matrix.ref }}
           prefix: /home/runner/tmux-${{ matrix.tmux }}
+          add-to-path: false
 
       # A second, older tmux as the client, so the suite also runs a client
       # that reports another release than the daemon it talks to. tmux clients
@@ -207,10 +210,11 @@ jobs:
       - name: Build the tmux ${{ matrix.client }} client
         id: client
         if: matrix.client != ''
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.client }}
+          version: ${{ matrix.client }}
           prefix: /home/runner/tmux-${{ matrix.client }}
+          add-to-path: false
 
       # Resolving fetches five repositories on every run, and a clone that
       # times out fails a lane that has nothing wrong with it.
