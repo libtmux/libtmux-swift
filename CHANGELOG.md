@@ -60,6 +60,7 @@ products, such as documentation, CI and release tooling, are listed here.
 
 - Type warnings in the Python support scripts now fail CI and the local
   contributor check. (#170)
+- The Python support scripts require ruff 0.17.6 or newer.
 - The support scripts moved from `Scripts/` to `scripts/<name>/`, each with a
   README and tests. They are typed Python run with `uv`, and CI runs
   `ruff format`, `ruff check`, `ty` and `pytest` over them.
