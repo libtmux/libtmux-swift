@@ -558,8 +558,9 @@ rather than believed.
 One subject per pull request. Unrelated cleanup found along the way belongs in
 its own commit, and usually in its own pull request.
 
-The commit message format is in [`WRITING.md`](WRITING.md); the constraints on
-what a change may touch are in [`AGENTS.md`](../AGENTS.md). Neither is restated
+The commit message format is in [`WRITING.md`](WRITING.md), architecture and
+review rules are in [`REVIEW.md`](../REVIEW.md), and the constraints on what a
+change may touch are in [`AGENTS.md`](../AGENTS.md). Neither is restated
 here.
 
 ## Review
@@ -574,6 +575,23 @@ What a reviewer is looking for, beyond whether it works:
   exported is something the release policy will eventually have to keep.
 - **Whether a claim in prose is checkable.** A number in the README that no
   script regenerates is a number that will be wrong.
+
+For bug fixes and behavioral changes, confirm test bite after the fix passes by
+temporarily reverting production targets under `Sources/` to `origin/master`
+(or `<pre_fix_head>` when fixing a defect introduced earlier in the same pull
+request) while keeping `Tests/` at `HEAD`, verifying the sandboxed suite fails,
+and restoring `HEAD`:
+
+```console
+$ git diff --name-only --diff-filter=A origin/master..HEAD \
+    -- Sources | \
+    while IFS= read -r path; do rm -f -- "$path"; done && \
+  git restore --source=origin/master --worktree -- Sources && \
+  ! scripts/swift_test/swift_test.py \
+      --traits YAMLWorkspaces \
+      --force-resolved-versions && \
+  git restore --source=HEAD --worktree -- Sources
+```
 
 ## Releases
 
