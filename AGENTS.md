@@ -57,6 +57,7 @@ gate can and cannot see.
 
 ## Which policy applies
 
+- Design, planning, and pull request review decisions: [REVIEW.md](REVIEW.md)
 - Documentation, user-facing text, `CHANGELOG.md`, release notes, commit
   messages, DocC, doc comments, and source comments:
   [`.github/WRITING.md`](.github/WRITING.md)
