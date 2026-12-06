@@ -52,6 +52,7 @@ struct ToolSurfaceTests {
         case "resize_window": ["width": .number(40), "height": .number(12)]
         case "rename_session": ["name": .string("\(target.session)-renamed")]
         case "rename_window": ["name": .string("\(target.session)-window")]
+        case "wait_for_text", "wait_for_channel": ["timeoutMs": .number(100)]
         case "send_keys_batch":
             [
                 "operations": .array([
