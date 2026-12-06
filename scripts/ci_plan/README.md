@@ -47,7 +47,7 @@ what the plan expected.
 - a workflow no longer runs on a tag;
 - a script calls `apt-get` directly, or a shared action is not pinned to a full
   commit;
-- a job builds tmux without the shared `build-tmux` action.
+- a job installs tmux without `libtmux/setup-tmux`.
 
 It parses `ci.yml` with PyYAML, which the script declares inline (PEP 723). The
 spliced-input and `apt-get` checks read `run:` lines instead, to report the line

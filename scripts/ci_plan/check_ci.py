@@ -12,8 +12,8 @@ has been undone: a dispatch input spliced into a script, a tmate step that is
 not pinned or not limited to the actor, an aggregate job that forgot a job, a
 workflow that no longer runs on a tag, a script that calls apt-get or apt
 instead of the shared apt-get action, a shared action that is not pinned to a
-full commit, and a test or refusal job that builds tmux without the shared
-build-tmux action.
+full commit, and a test or refusal job that installs tmux without
+`libtmux/setup-tmux`.
 
     uv run scripts/ci_plan/check_ci.py
 """
@@ -65,9 +65,12 @@ RAW_APT = re.compile(
 )
 TMATE_ACTION = "mxschmitt/action-tmate@"
 TMATE_INPUT_OPTIONS = ["off", "before-tests", "on-failure"]
-# A step that uses an action of the shared libtmux/.github repository.
-SHARED_ACTION = re.compile(r"uses:\s*libtmux/\.github/actions/([\w-]+)@(\S+)")
-BUILD_TMUX = "libtmux/.github/actions/build-tmux@"
+# A step that uses a libtmux org action (`libtmux/.github/actions/*` or
+# `libtmux/setup-tmux`).
+SHARED_ACTION = re.compile(
+    r"uses:\s*(libtmux/(?:\.github/actions/[\w-]+|setup-tmux))@(\S+)"
+)
+SETUP_TMUX = "libtmux/setup-tmux@"
 STEP_START = re.compile(r"^(\s*)- (?:name|id|if|uses|run|env|with|shell):")
 JOB_ID = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 
@@ -184,8 +187,7 @@ def check_apt(text: str, name: str) -> list[str]:
 def check_shared_actions(text: str, name: str) -> list[str]:
     """Return each shared action a workflow or action pins to less than a commit."""
     return [
-        f"{name} uses libtmux/.github/actions/{found[1]} at {found[2]}, "
-        "not a full commit"
+        f"{name} uses {found[1]} at {found[2]}, not a full commit"
         for found in SHARED_ACTION.finditer(_code(text))
         if re.fullmatch(r"[0-9a-f]{40}", found[2]) is None
     ]
@@ -304,10 +306,10 @@ def check_ci(text: str, manifest: plan.Manifest) -> list[str]:
         if _mapping(job.get("strategy")).get("matrix") != wanted:
             problems.append(f"the {name} job does not take its matrix from the plan")
         if not any(
-            str(step.get("uses", "")).startswith(BUILD_TMUX) for step in _steps(job)
+            str(step.get("uses", "")).startswith(SETUP_TMUX) for step in _steps(job)
         ):
             problems.append(
-                f"the {name} job does not build tmux with the shared build-tmux action"
+                f"the {name} job does not install tmux with libtmux/setup-tmux"
             )
 
     needs = jobs.get("required", {}).get("needs", [])

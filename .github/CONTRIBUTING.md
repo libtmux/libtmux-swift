@@ -132,6 +132,18 @@ $ LIBTMUX_TEST_TMUX=~/tmux-3.3a/bin/tmux \
     --force-resolved-versions
 ```
 
+To install local tmux matrix versions (`3.0a`-`3.8`, `preview`, or git refs)
+with mise, use [libtmux/mise-tmux](https://github.com/libtmux/mise-tmux)
+(`v0.1.0`):
+
+```console
+$ mise plugins install tmux https://github.com/libtmux/mise-tmux
+```
+
+```console
+$ mise install tmux@3.3a tmux@3.8
+```
+
 The examples are their own package and are run separately:
 
 ```console
@@ -252,13 +264,12 @@ a release, a tag, a branch or a 40-hex commit from
 $ gh workflow run ci.yml --ref my-branch -f scope=custom -f tmux-ref=3.6b,master
 ```
 
-CI builds tmux with the shared `build-tmux` action of `libtmux/.github`. A
-release it pins builds from its checksummed archive. Anything else is resolved
-to a commit and built from it, and `master` here is the current tip, not the
-pinned commit the full table tests. A new release's checksum goes to
-`libtmux/.github`, and its version to the manifest. `swift` repeats each tmux
-ref once per toolchain. `scope=full` runs the whole table, the pinned master and
-the refusal cells, as a tag does.
+CI installs tmux with [`libtmux/setup-tmux`](https://github.com/libtmux/setup-tmux)
+(`v0.1.0`). Releases it pins install from checksummed prebuilt archives or
+source tarballs; anything else is resolved to a commit and built from it, and
+`master` here is the current tip, not the pinned commit the full table tests.
+`swift` repeats each tmux ref once per toolchain. `scope=full` runs the whole
+table, the pinned master and the refusal cells, as a tag does.
 
 ```console
 $ gh workflow run ci.yml \
