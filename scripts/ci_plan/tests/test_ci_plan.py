@@ -28,7 +28,7 @@ FIXTURE = PLAN.parse_manifest(
 )
 
 
-def make(**kwargs: str) -> Any:
+def make(**kwargs: Any) -> Any:
     """Plan an event against the fixture."""
     kwargs.setdefault("event", "push")
     return PLAN.make_plan(FIXTURE, **kwargs)
@@ -204,12 +204,68 @@ def check_matrix_is_never_empty() -> None:
 
 def check_aggregate_accepts_success() -> None:
     """Check that an all-success run passes with the refusals skipped."""
-    ok = {"plan": {"result": "success"}, "test": {"result": "success"}}
+    ok = {
+        "plan": {"result": "success"},
+        "gates": {"result": "success"},
+        "test": {"result": "success"},
+    }
     assert PLAN.verify_needs(ok, refusal_planned=False) == []
-    skipped = {**ok, "refusal": {"result": "skipped"}}
+    skipped = {
+        **ok,
+        "refusal": {"result": "skipped"},
+        "build-tests": {"result": "skipped"},
+    }
     assert PLAN.verify_needs(skipped, refusal_planned=False) == []
-    ran = {**ok, "refusal": {"result": "success"}}
-    assert PLAN.verify_needs(ran, refusal_planned=True) == []
+    ran = {**ok, "refusal": {"result": "success"}, "build-tests": {"result": "success"}}
+    assert PLAN.verify_needs(ran, refusal_planned=True, build_once=True) == []
+    docs_only = {
+        "plan": {"result": "success"},
+        "gates": {"result": "success"},
+        "build-tests": {"result": "skipped"},
+        "test": {"result": "skipped"},
+        "refusal": {"result": "skipped"},
+    }
+    assert (
+        PLAN.verify_needs(
+            docs_only, refusal_planned=False, run_heavy=False, build_once=False
+        )
+        == []
+    )
+
+
+def check_docs_only_pr_skips_heavy_jobs() -> None:
+    """Check that docs-only PRs skip Swift/tmux jobs while code PRs keep them."""
+    docs_plan = make(
+        event="pull_request",
+        changed_files=["README.md", ".github/CONTRIBUTING.md", "docs/guide.md"],
+    )
+    assert not docs_plan.run_heavy
+    assert not docs_plan.build_once
+    assert docs_plan.tmux_jobs == 0
+    assert docs_plan.test
+
+    code_plan = make(
+        event="pull_request",
+        changed_files=["README.md", "Sources/LibTmux/Server.swift"],
+    )
+    assert code_plan.run_heavy
+    assert not code_plan.build_once
+    assert code_plan.tmux_jobs == 2
+
+    docc_plan = make(
+        event="pull_request",
+        changed_files=["Sources/LibTmux/LibTmux.docc/PlatformSupport.md"],
+    )
+    assert docc_plan.run_heavy
+
+
+def check_full_plans_build_once() -> None:
+    """Check that full-scope plans enable shared precompilation."""
+    full_plan = make(event="workflow_dispatch", scope="full")
+    assert full_plan.run_heavy
+    assert full_plan.build_once
+    edge_plan = make(event="push", ref_type="branch")
+    assert not edge_plan.build_once
 
 
 def check_aggregate_refuses_anything_else() -> None:
@@ -311,6 +367,8 @@ MUTANTS: dict[Callable[[], None], tuple[str, object]] = {
     check_matrix_is_never_empty: ("chosen_refs", always([])),
     check_aggregate_accepts_success: ("expected_result", always("success")),
     check_aggregate_refuses_anything_else: ("expected_result", always("skipped")),
+    check_docs_only_pr_skips_heavy_jobs: ("run_heavy_for", always(True)),
+    check_full_plans_build_once: ("build_once_for", always(False)),
 }
 
 CHECKS = [

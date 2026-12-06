@@ -1,6 +1,7 @@
 """Tests for the DocC build that fails on a warning."""
 
 import sys
+import time
 from pathlib import Path
 
 import build_docs
@@ -85,3 +86,20 @@ def test_the_report_keeps_three_lines_after_each_warning() -> None:
         "z",
     ]
     assert build_docs.warning_report(["fine", "also fine"]) == []
+
+
+def test_targets_run_concurrently_with_ordered_output(tmp_path: Path) -> None:
+    """Multiple targets run in parallel rather than serially."""
+    log = tmp_path / "docs.log"
+
+    def delayed(target: str) -> list[str]:
+        script = f"import time; time.sleep(0.25); print('built ' + {target!r})"
+        return [sys.executable, "-c", script]
+
+    started = time.monotonic()
+    status = build_docs.build(["A", "B", "C"], log, delayed)
+    elapsed = time.monotonic() - started
+
+    assert status == 0
+    assert log.read_text(encoding="utf-8") == "built A\nbuilt B\nbuilt C\n"
+    assert elapsed < 0.65

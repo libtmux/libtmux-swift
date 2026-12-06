@@ -38,6 +38,7 @@ OS = "ubuntu-24.04"
 # GitHub rejects a matrix over 256 jobs; a dispatch that asks for more than
 # this is a typo or a loop, and it is cheaper to refuse it here.
 MAX_LEGS = 16
+DOCS_EXACT = frozenset({"LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE"})
 
 
 class PlanError(Exception):
@@ -79,10 +80,15 @@ class Plan(NamedTuple):
     test: tuple[dict[str, object], ...]
     refusal: tuple[dict[str, str], ...]
     refusal_planned: bool
+    run_heavy: bool = True
+    build_once: bool = False
+    gates_tmux: str = ""
 
     @property
     def tmux_jobs(self) -> int:
         """Return how many jobs the tmux axis expands to."""
+        if not self.run_heavy:
+            return 0
         planned = len(self.refusal) if self.refusal_planned else 0
         return len(self.test) + planned
 
@@ -93,8 +99,45 @@ class Plan(NamedTuple):
             "test": _json({"include": list(self.test)}),
             "refusal": _json({"include": list(self.refusal)}),
             "refusal_planned": str(self.refusal_planned).lower(),
+            "run_heavy": str(self.run_heavy).lower(),
+            "build_once": str(self.build_once).lower(),
+            "gates_tmux": self.gates_tmux,
             "tmux_jobs": str(self.tmux_jobs),
         }
+
+
+def is_docs_only_path(path: str) -> bool:
+    """Return True when a changed path never affects Swift code, tests, or CI."""
+    clean = path.strip()
+    while clean.startswith("./"):
+        clean = clean.removeprefix("./")
+    if not clean or ".docc/" in clean:
+        return False
+    if clean.startswith(("docs/", ".github/ISSUE_TEMPLATE/")):
+        return True
+    if clean.endswith(".md") and (
+        "/" not in clean
+        or clean.startswith(".github/")
+        or clean.endswith(("/README.md", "/CHANGELOG.md"))
+    ):
+        return True
+    return clean in DOCS_EXACT
+
+
+def run_heavy_for(
+    event: str,
+    scope: str,
+    changed_files: Sequence[str] | None,
+) -> bool:
+    """Return False when a PR changes only docs or community-health files."""
+    if event != "pull_request" or scope != "edges" or not changed_files:
+        return True
+    return not all(is_docs_only_path(path) for path in changed_files)
+
+
+def build_once_for(scope: str, planned_jobs: int) -> bool:
+    """Return True when shared test precompilation amortizes across matrix legs."""
+    return scope == "full" or planned_jobs > 2
 
 
 def _json(value: object) -> str:
@@ -331,6 +374,7 @@ def make_plan(
     tmux_ref: str = "",
     swift: str = "",
     tmate: str = "",
+    changed_files: Sequence[str] | None = None,
 ) -> Plan:
     """Return the plan for one event and its dispatch inputs."""
     effective = scope_for(event, ref_type, scope)
@@ -366,32 +410,58 @@ def make_plan(
         }
         for version in manifest.refused
     )
+    refusal_planned = refusal_in_scope(effective)
+    run_heavy = run_heavy_for(event, effective, changed_files)
+    planned_jobs = len(legs) + (len(refusal) if refusal_planned else 0)
+    build_once = run_heavy and build_once_for(effective, planned_jobs)
     return Plan(
         effective,
         tuple(legs),
         refusal,
-        refusal_planned=refusal_in_scope(effective),
+        refusal_planned=refusal_planned,
+        run_heavy=run_heavy,
+        build_once=build_once,
+        gates_tmux=manifest.newest,
     )
 
 
-def expected_result(job: str, *, refusal_planned: bool) -> str:
+def expected_result(
+    job: str,
+    *,
+    refusal_planned: bool,
+    run_heavy: bool = True,
+    build_once: bool = False,
+) -> str:
     """Return the result a job must report for the aggregate to pass.
 
-    Every job must have succeeded. The refusal cells are the one exception:
-    they are skipped when the plan put them out of scope.
+    Every planned job must succeed; jobs gated out by path filter or scope must
+    report `skipped`.
     """
-    if job == "refusal" and not refusal_planned:
-        return "skipped"
+    if job == "build-tests":
+        return "success" if (run_heavy and build_once) else "skipped"
+    if job == "test":
+        return "success" if run_heavy else "skipped"
+    if job == "refusal":
+        return "success" if (run_heavy and refusal_planned) else "skipped"
     return "success"
 
 
 def verify_needs(
-    needs: Mapping[str, Mapping[str, object]], *, refusal_planned: bool
+    needs: Mapping[str, Mapping[str, object]],
+    *,
+    refusal_planned: bool,
+    run_heavy: bool = True,
+    build_once: bool = False,
 ) -> list[str]:
     """Return what is wrong with the results the aggregate job saw."""
     problems = []
     for name, info in sorted(needs.items()):
-        expected = expected_result(name, refusal_planned=refusal_planned)
+        expected = expected_result(
+            name,
+            refusal_planned=refusal_planned,
+            run_heavy=run_heavy,
+            build_once=build_once,
+        )
         result = info.get("result")
         if result != expected:
             problems.append(f"{name} reported {result}, expected {expected}")
@@ -408,11 +478,24 @@ def _summary(plan: Plan) -> str:
     return "\n".join(
         [
             f"scope: {plan.scope}",
-            f"test: {legs}",
-            f"refusal: {refusals}",
+            f"run_heavy: {str(plan.run_heavy).lower()}",
+            f"build_once: {str(plan.build_once).lower()}",
+            f"test: {legs if plan.run_heavy else 'skipped (docs-only)'}",
+            f"refusal: {refusals if plan.run_heavy else 'skipped (docs-only)'}",
             f"tmux jobs: {plan.tmux_jobs}",
         ]
     )
+
+
+def _read_changed_files(path_arg: str) -> list[str] | None:
+    if not path_arg:
+        return None
+    path = pathlib.Path(path_arg)
+    if not path.is_file():
+        return None
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+    files = [line for line in lines if line]
+    return files or None
 
 
 def _run_matrix(args: argparse.Namespace) -> int:
@@ -424,6 +507,7 @@ def _run_matrix(args: argparse.Namespace) -> int:
         tmux_ref=args.tmux_ref,
         swift=args.swift,
         tmate=args.tmate,
+        changed_files=_read_changed_files(args.changed_files_file),
     )
     print(_summary(plan))
     if args.github_output:
@@ -434,7 +518,12 @@ def _run_matrix(args: argparse.Namespace) -> int:
 
 def _run_verify(args: argparse.Namespace) -> int:
     needs = json.loads(args.needs)
-    problems = verify_needs(needs, refusal_planned=args.refusal_planned == "true")
+    problems = verify_needs(
+        needs,
+        refusal_planned=args.refusal_planned == "true",
+        run_heavy=args.run_heavy == "true",
+        build_once=args.build_once == "true",
+    )
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0
@@ -452,12 +541,15 @@ def main(argv: list[str] | None = None) -> int:
     matrix.add_argument("--tmux-ref", default="")
     matrix.add_argument("--swift", default="")
     matrix.add_argument("--tmate", default="")
+    matrix.add_argument("--changed-files-file", default="")
     matrix.add_argument("--github-output", default="")
     matrix.set_defaults(handler=_run_matrix)
 
     verify = subparsers.add_parser("verify", help="check the aggregate job's needs")
     verify.add_argument("--needs", required=True, help="the JSON of `needs`")
     verify.add_argument("--refusal-planned", default="false")
+    verify.add_argument("--run-heavy", default="true")
+    verify.add_argument("--build-once", default="false")
     verify.set_defaults(handler=_run_verify)
 
     args = parser.parse_args(argv)
