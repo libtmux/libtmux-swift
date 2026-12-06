@@ -265,7 +265,7 @@ jobs:
   # On multi-leg runs (tags, scope=full), compile root tests and Examples once
   # so every matrix cell executes `swift test --skip-build`.
   build-tests:
-    name: build tests (${{ runner.os }}/${{ runner.arch }})
+    name: build tests
     needs: plan
     if: needs.plan.outputs.run_heavy == 'true' && needs.plan.outputs.build_once == 'true'
     runs-on: ubuntu-24.04
