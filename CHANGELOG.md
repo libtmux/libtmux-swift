@@ -18,6 +18,12 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ## [Unreleased]
 
+## [0.1.2-alpha.2] - 2026-12-06
+
+### Development
+
+- Restore IAM-allowlisted `libtmux/docs` workflow pin while keeping separate trunk and tag documentation publish concurrency groups.
+
 ## [0.1.2-alpha.1] - 2026-12-06
 
 ### Changed
