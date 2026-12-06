@@ -120,6 +120,85 @@ struct ToolSurfaceTests {
         }
     }
 
+    private actor OperationQueue {
+        private var remaining: ArraySlice<ToolOperation>
+
+        init(_ operations: [ToolOperation]) {
+            self.remaining = operations[...]
+        }
+
+        func next() -> ToolOperation? {
+            guard let first = remaining.first else { return nil }
+            remaining.removeFirst()
+            return first
+        }
+    }
+
+    private struct WorkerResult: Sendable {
+        var called: Set<String> = []
+        var failures: [String] = []
+    }
+
+    private static func exerciseOperation(
+        _ operation: ToolOperation,
+        using tools: TmuxTools,
+        server: Server
+    ) async throws -> (called: String?, failure: String?) {
+        let name = operation.rawValue
+        guard let definition = TmuxTools.byName[name] else {
+            return (nil, "\(name): advertised by ToolOperation but absent from byName")
+        }
+
+        // Its own session, and two windows so the tools that move or
+        // select by direction have somewhere to go.
+        let sessionName = "surface-\(name)"
+        _ = try await tools.call(
+            ToolCall(
+                name: "create_session",
+                arguments: .object(["name": .string(sessionName)])
+            )
+        )
+        _ = try await tools.call(
+            ToolCall(
+                name: "create_window",
+                arguments: .object([
+                    "session": .string(sessionName), "name": .string("second"),
+                ])
+            )
+        )
+        let snapshot = try await server.snapshot()
+        guard let session = snapshot.sessions.first(where: { $0.name == sessionName }),
+            let link = snapshot.windowLinks.first(where: { $0.sessionID == session.id }),
+            let pane = snapshot.panes.first(where: { $0.windowID == link.windowID })
+        else {
+            return (nil, "\(name): fixture session did not materialise")
+        }
+        let target = Target(
+            session: sessionName,
+            window: link.windowID.rawValue,
+            pane: pane.id.rawValue
+        )
+
+        let arguments = Self.arguments(for: definition, target: target)
+        do {
+            let outcome = try await tools.call(
+                ToolCall(name: name, arguments: arguments)
+            )
+            guard let schema = definition.outputSchema else { return (name, nil) }
+            let missing = Self.missingRequiredKeys(
+                schema: schema, answer: outcome.structured)
+            if !missing.isEmpty {
+                return (
+                    name,
+                    "\(name): answer omits required keys \(missing) from its output schema"
+                )
+            }
+            return (name, nil)
+        } catch {
+            return (nil, "\(name): refused its own arguments \(arguments): \(error)")
+        }
+    }
+
     @Test("every advertised tool answers the schema it publishes")
     func everyAdvertisedToolAnswersTheSchemaItPublishes() async throws {
         for (name, _) in Self.notDriven {
@@ -129,87 +208,66 @@ struct ToolSurfaceTests {
             )
         }
 
-        var called: Set<String> = []
-        var failures: [String] = []
+        let operations = ToolOperation.allCases.filter { operation in
+            let name = operation.rawValue
+            if Self.notDriven[name] != nil { return false }
+            // Staging a buffer is refused where it cannot be deleted
+            // exactly; that refusal has its own test.
+            if name == "paste_text", !laneSupportsNamedBufferEditing { return false }
+            return true
+        }
 
-        try await withTmuxServer { server in
-            let tools = TmuxTools(
-                server: server,
-                authority: ToolAuthority(toolsets: [.inspect, .manage, .execute, .teardown]),
-                caller: nil
-            )
+        // Match TmuxFixtureCapacity's concurrency ceiling so each worker holds
+        // its own isolated tmux server without session or option cross-talk.
+        let workerCount = min(
+            operations.count,
+            max(4, min(8, (ProcessInfo.processInfo.activeProcessorCount + 1) / 2))
+        )
+        let queue = OperationQueue(operations)
 
-            for operation in ToolOperation.allCases {
-                let name = operation.rawValue
-                if Self.notDriven[name] != nil { continue }
-                // Staging a buffer is refused where it cannot be deleted
-                // exactly; that refusal has its own test.
-                if name == "paste_text", !laneSupportsNamedBufferEditing { continue }
-                guard let definition = TmuxTools.byName[name] else {
-                    failures.append("\(name): advertised by ToolOperation but absent from byName")
-                    continue
-                }
-
-                // Its own session, and two windows so the tools that move or
-                // select by direction have somewhere to go.
-                let sessionName = "surface-\(name)"
-                _ = try await tools.call(
-                    ToolCall(
-                        name: "create_session",
-                        arguments: .object(["name": .string(sessionName)])
-                    )
-                )
-                _ = try await tools.call(
-                    ToolCall(
-                        name: "create_window",
-                        arguments: .object([
-                            "session": .string(sessionName), "name": .string("second"),
-                        ])
-                    )
-                )
-                let snapshot = try await server.snapshot()
-                guard let session = snapshot.sessions.first(where: { $0.name == sessionName }),
-                    let link = snapshot.windowLinks.first(where: { $0.sessionID == session.id }),
-                    let pane = snapshot.panes.first(where: { $0.windowID == link.windowID })
-                else {
-                    failures.append("\(name): fixture session did not materialise")
-                    continue
-                }
-                let target = Target(
-                    session: sessionName,
-                    window: link.windowID.rawValue,
-                    pane: pane.id.rawValue
-                )
-
-                let arguments = Self.arguments(for: definition, target: target)
-                do {
-                    let outcome = try await tools.call(
-                        ToolCall(name: name, arguments: arguments)
-                    )
-                    called.insert(name)
-                    guard let schema = definition.outputSchema else { continue }
-                    let missing = Self.missingRequiredKeys(
-                        schema: schema, answer: outcome.structured)
-                    if !missing.isEmpty {
-                        failures.append(
-                            "\(name): answer omits required keys \(missing) from its output schema")
+        let merged = try await withThrowingTaskGroup(
+            of: WorkerResult.self,
+            returning: WorkerResult.self
+        ) { group in
+            for _ in 0..<workerCount {
+                group.addTask {
+                    try await withTmuxServer { server in
+                        let tools = TmuxTools(
+                            server: server,
+                            authority: ToolAuthority(
+                                toolsets: [.inspect, .manage, .execute, .teardown]),
+                            caller: nil
+                        )
+                        var partial = WorkerResult()
+                        while let operation = await queue.next() {
+                            let outcome = try await Self.exerciseOperation(
+                                operation, using: tools, server: server)
+                            if let name = outcome.called { partial.called.insert(name) }
+                            if let failure = outcome.failure { partial.failures.append(failure) }
+                        }
+                        return partial
                     }
-                } catch {
-                    failures.append("\(name): refused its own arguments \(arguments): \(error)")
                 }
             }
+
+            var total = WorkerResult()
+            for try await partial in group {
+                total.called.formUnion(partial.called)
+                total.failures.append(contentsOf: partial.failures)
+            }
+            return total
         }
 
         let advertised = Set(ToolOperation.allCases.map(\.rawValue))
         var expected = advertised.subtracting(Self.notDriven.keys)
         if !laneSupportsNamedBufferEditing { expected.remove("paste_text") }
-        let neverCalled = expected.subtracting(called).sorted()
+        let neverCalled = expected.subtracting(merged.called).sorted()
         #expect(
-            neverCalled.isEmpty && failures.isEmpty,
+            neverCalled.isEmpty && merged.failures.isEmpty,
             """
             advertised but never called: \(neverCalled)
 
-            \(failures.joined(separator: "\n"))
+            \(merged.failures.joined(separator: "\n"))
             """
         )
     }
