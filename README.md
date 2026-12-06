@@ -1123,3 +1123,5 @@ Full documentation and sibling ports are at [libtmux.org](https://libtmux.org/).
 [ex-split-pane]: Examples/Sources/ApiSplitPane/ApiSplitPane.swift
 [ex-capture]: Examples/Sources/ApiCapture/ApiCapture.swift
 [ref-concept-transports]: https://libtmux.org/en/swift/latest/concepts/transports/
+
+<!-- docs-only CI verification -->
