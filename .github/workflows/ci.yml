@@ -132,7 +132,7 @@ jobs:
   gates:
     name: gates
     needs: plan
-    runs-on: ${{ needs.plan.outputs.run_heavy == 'true' && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    runs-on: ${{ needs.plan.outputs.run_heavy == 'true' && 'ubuntu-24.04-arm' || 'ubuntu-slim' }}
     permissions:
       contents: read
     timeout-minutes: 25
@@ -180,6 +180,7 @@ jobs:
           path: |
             ~/.cache/org.swift.swiftpm
             .build
+            .build-default-traits
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-gates-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             swiftpm-${{ runner.os }}-${{ runner.arch }}-gates-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-
@@ -268,7 +269,7 @@ jobs:
     name: build tests
     needs: plan
     if: needs.plan.outputs.run_heavy == 'true' && needs.plan.outputs.build_once == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     timeout-minutes: 25
@@ -323,12 +324,12 @@ jobs:
   # suite cannot say because it would be refused too. They are part of the
   # whole table, so only a tag and a full-scope dispatch run them.
   refusal:
-    name: ubuntu-24.04 / tmux ${{ matrix.tmux }} (refused)
+    name: ubuntu-24.04-arm / tmux ${{ matrix.tmux }} (refused)
     needs:
       - plan
       - build-tests
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_heavy == 'true' && needs.plan.outputs.refusal_planned == 'true' && (needs.build-tests.result == 'success' || needs.build-tests.result == 'skipped')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     timeout-minutes: 30
