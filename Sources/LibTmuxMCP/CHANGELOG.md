@@ -18,6 +18,12 @@ release tooling, are in the [`LibTmux` changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.1.2-alpha.1] - 2026-12-06
+
+### Changed
+
+- Parallelize `ToolSurfaceTests` across isolated tmux sessions and servers and bound optional `wait_for_text`/`wait_for_channel` timeouts.
+
 ## [0.1.1] - 2026-11-01
 
 ### Changed

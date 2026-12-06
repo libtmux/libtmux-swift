@@ -52,7 +52,7 @@ jobs:
   # A pull request builds `latest` without publishing; this port has no
   # preview role.
   build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@6e47aa143726238d3e276161e012073c5d1b08ed
+    uses: libtmux/docs/.github/workflows/port-docs.yml@1898d6a11589ae9d3b2c24bd0d9794bd3ca8d1a4
     with:
       port: swift
       source-ref: ${{ inputs.source-ref }}
@@ -62,15 +62,43 @@ jobs:
       resolves-to: ${{ inputs.resolves-to }}
       publish: ${{ inputs.publish == true }}
 
-  # One publication to this port's prefixes at a time, a tag's two legs
-  # included: both rewrite manifest/swift.json. Only publishing queues; a pull
-  # request's build never waits behind a deploy. `max`, so a queued tag is
-  # never dropped for a newer run.
-  publish:
+  # Mutable trunk deploys supersede older trunk builds, while immutable tag
+  # deploys queue via `queue: max` so no release version is ever dropped.
+  publish-trunk:
     needs: build
-    if: needs.build.outputs.should-publish == 'true'
+    if: needs.build.outputs.should-publish == 'true' && github.ref_type != 'tag'
     concurrency:
-      group: docs-deploy-${{ github.repository }}
+      group: docs-deploy-trunk-${{ github.repository }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1898d6a11589ae9d3b2c24bd0d9794bd3ca8d1a4
+    with:
+      # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
+      # `port` is set, so this becomes en/swift/<version>.
+      path-prefix: swift/${{ matrix.version }}
+      artifact: docs-swift-${{ matrix.version }}
+      version-kind: ${{ matrix.kind }}
+      port: swift
+      version: ${{ matrix.version }}
+      label: ${{ matrix.version }}
+      is-default: ${{ matrix.isDefault }}
+      resolves-to: ${{ matrix.resolvesTo }}
+      environment: docs
+    secrets:
+      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
+      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
+      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
+
+  publish-tag:
+    needs: build
+    if: needs.build.outputs.should-publish == 'true' && github.ref_type == 'tag'
+    concurrency:
+      group: docs-deploy-tag-${{ github.repository }}
       queue: max
     strategy:
       fail-fast: false
@@ -78,7 +106,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@6e47aa143726238d3e276161e012073c5d1b08ed
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1898d6a11589ae9d3b2c24bd0d9794bd3ca8d1a4
     with:
       # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
       # `port` is set, so this becomes en/swift/<version>.

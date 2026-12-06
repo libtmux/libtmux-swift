@@ -18,6 +18,8 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ## [Unreleased]
 
+## [0.1.2-alpha.1] - 2026-12-06
+
 ### Changed
 
 - `tmuxExecutablePath()` in `TmuxFixture` reads `LIBTMUX_TEST_TMUX` ahead of
