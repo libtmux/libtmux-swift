@@ -18,6 +18,7 @@ a broken link or a missing symbol that no reader sees until the page is wrong.
 """
 
 import argparse
+import concurrent.futures
 import pathlib
 import subprocess
 import sys
@@ -60,26 +61,29 @@ def warning_report(lines: Sequence[str]) -> list[str]:
     return report
 
 
+def run_target_buffered(command: list[str]) -> tuple[int, list[str], str]:
+    """Run one build in memory and return `(status, lines, raw)`."""
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    ) as child:
+        chunks = list(child.stdout or ())
+    raw = "".join(chunks)
+    return child.returncode, [chunk.rstrip("\n") for chunk in chunks], raw
+
+
 def run_target(
     command: list[str], log: pathlib.Path, output: Callable[[str], object]
 ) -> tuple[int, list[str]]:
     """Run one build, pass its output on and into `log`, and return its status."""
-    lines: list[str] = []
-    with (
-        subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-        ) as child,
-        log.open("a", encoding="utf-8") as sink,
-    ):
-        for line in child.stdout or ():
-            output(line)
-            sink.write(line)
-            lines.append(line.rstrip("\n"))
-    return child.returncode, lines
+    status, lines, raw = run_target_buffered(command)
+    output(raw)
+    with log.open("a", encoding="utf-8") as sink:
+        sink.write(raw)
+    return status, lines
 
 
 def build(
@@ -87,14 +91,23 @@ def build(
     log: pathlib.Path,
     command: Callable[[str], list[str]] = swift_command,
 ) -> int:
-    """Build each target, and return the first failure or 1 for a warning."""
+    """Build targets concurrently; return first failure or 1 on warning."""
+    target_list = list(targets)
     log.write_text("", encoding="utf-8")
+    if not target_list:
+        return 0
     lines: list[str] = []
-    for target in targets:
-        status, output = run_target(command(target), log, sys.stdout.write)
-        if status != 0:
-            return status
-        lines.extend(output)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(target_list)) as pool:
+        results = list(
+            pool.map(lambda target: run_target_buffered(command(target)), target_list)
+        )
+    with log.open("a", encoding="utf-8") as sink:
+        for status, target_lines, raw in results:
+            sys.stdout.write(raw)
+            sink.write(raw)
+            if status != 0:
+                return status
+            lines.extend(target_lines)
     report = warning_report(lines)
     if not report:
         return 0

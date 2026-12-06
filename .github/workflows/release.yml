@@ -29,7 +29,7 @@ on:
 jobs:
   release:
     name: Release ${{ github.ref_name }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 15
     permissions:
       contents: write

@@ -13,6 +13,7 @@ on:
     branches: [master]
     tags: ["*"]
   pull_request:
+  merge_group:
   workflow_dispatch:
     inputs:
       scope:
@@ -46,15 +47,19 @@ jobs:
   # the event. The plan also fails a dispatch that asks for something CI will
   # not do before any runner is spent on it.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
+      pull-requests: read
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       test: ${{ steps.plan.outputs.test }}
       refusal: ${{ steps.plan.outputs.refusal }}
       refusal_planned: ${{ steps.plan.outputs.refusal_planned }}
+      run_heavy: ${{ steps.plan.outputs.run_heavy }}
+      build_once: ${{ steps.plan.outputs.build_once }}
+      gates_tmux: ${{ steps.plan.outputs.gates_tmux }}
       tmux_jobs: ${{ steps.plan.outputs.tmux_jobs }}
 
     steps:
@@ -65,6 +70,46 @@ jobs:
         with:
           version: "0.12.0"
 
+      - name: Collect pull request changed files
+        id: changed
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OUT_FILE: ${{ runner.temp }}/changed-files.txt
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          repo = os.environ["REPO"]
+          pr = os.environ["PR_NUMBER"]
+          token = os.environ["GH_TOKEN"]
+          files = []
+          page = 1
+          while True:
+              url = f"https://api.github.com/repos/{repo}/pulls/{pr}/files?per_page=100&page={page}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  batch = json.loads(resp.read().decode("utf-8"))
+              if not batch:
+                  break
+              files.extend(entry["filename"] for entry in batch)
+              if len(batch) < 100:
+                  break
+              page += 1
+          with open(os.environ["OUT_FILE"], "w", encoding="utf-8") as sink:
+              sink.write("\n".join(files) + ("\n" if files else ""))
+          print(f"Collected {len(files)} changed file(s)")
+          PY
+
       - name: Plan the tmux matrix
         id: plan
         env:
@@ -74,11 +119,204 @@ jobs:
           TMUX_REF: ${{ inputs.tmux-ref }}
           SWIFT: ${{ inputs.swift }}
           TMATE: ${{ inputs.tmate }}
+          CHANGED_FILE: ${{ github.event_name == 'pull_request' && format('{0}/changed-files.txt', runner.temp) || '' }}
         run: |
           uv run scripts/ci_plan/ci_plan.py matrix \
             --event "$EVENT" --ref-type "$REF_TYPE" --scope "$SCOPE" \
             --tmux-ref "$TMUX_REF" --swift "$SWIFT" --tmate "$TMATE" \
+            --changed-files-file "$CHANGED_FILE" \
             --github-output "$GITHUB_OUTPUT"
+
+  # Repository, formatting, DocC, default-trait build, and script gates run once
+  # in parallel with the tmux test matrix rather than blocking a tmux leg.
+  gates:
+    name: gates
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.run_heavy == 'true' && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    permissions:
+      contents: read
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Python tool runner
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.0"
+
+      # Documentation and policy checks run on every change, including docs-only PRs.
+      - name: Check documented examples are mapped
+        run: uv run scripts/check_examples/check_examples.py --min-executed 40
+
+      - name: Check README links resolve
+        run: uv run scripts/check_readme_links/check_readme_links.py
+
+      - name: Check every version pin agrees
+        run: uv run scripts/check_version/check_version.py
+
+      - name: Check the CI plan and the docs agree
+        run: uv run scripts/ci_plan/check_ci.py
+
+      - name: Check every changelog symbol resolves
+        run: uv run scripts/check_changelog_symbols/check_changelog_symbols.py
+
+      - name: Check every product keeps its changelog
+        run: uv run scripts/changelogs/changelogs.py check
+
+      - name: Build tmux for script tests
+        id: tmux
+        if: needs.plan.outputs.run_heavy == 'true'
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: ${{ needs.plan.outputs.gates_tmux }}
+          prefix: /home/runner/tmux-gates
+          add-to-path: false
+
+      - name: Restore the SwiftPM cache
+        if: needs.plan.outputs.run_heavy == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/org.swift.swiftpm
+            .build
+            .build-default-traits
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-gates-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-gates-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-gates-
+
+      - name: Set up Swift
+        if: needs.plan.outputs.run_heavy == 'true'
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2"
+
+      - name: Check formatting
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: >-
+          swift format lint --recursive --strict
+          Sources Tests Examples Benchmarks
+          Tools/McpSwap/Sources/McpSwapCore Tools/McpSwap/Sources/McpSwap
+          Tools/McpSwap/Tests Package.swift Tools/McpSwap/Package.swift
+
+      - name: Test the private MCP swap tool
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: swift test --package-path Tools/McpSwap --jobs 5 --force-resolved-versions
+
+      - name: Check the private MCP swap C shim formatting
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: >-
+          clang-format --dry-run --Werror
+          Tools/McpSwap/Sources/CMcpSwap/mcp_swap.c
+          Tools/McpSwap/Sources/CMcpSwap/include/mcp_swap.h
+
+      - name: Check the format of the scripts
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run --project scripts --python 3.12 --locked --group dev ruff format --check scripts
+
+      - name: Lint the scripts
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run --project scripts --python 3.12 --locked --group dev ruff check scripts
+
+      - name: Check the types of the scripts
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run --project scripts --python 3.12 --locked --group dev ty check --project scripts --error-on-warning
+
+      - name: Test the scripts
+        if: needs.plan.outputs.run_heavy == 'true'
+        env:
+          LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
+        run: uv run --project scripts --python 3.12 --locked --group dev pytest scripts
+
+      - name: Check every socket names this port
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run scripts/check_socket_namespace/check_socket_namespace.py
+
+      - name: Check every continuation answers cancellation
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run scripts/check_continuations/check_continuations.py
+
+      - name: Check shebanged files are executable
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run scripts/check_script_modes/check_script_modes.py
+
+      # The trait is off by default; keep its build isolated so its flags do not
+      # invalidate the trait-enabled build cache used by DocC and tests.
+      - name: Build with default traits
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: swift build --scratch-path .build-default-traits --force-resolved-versions
+
+      - name: Warm package build for documentation
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: swift build --traits YAMLWorkspaces --force-resolved-versions
+
+      - name: Build documentation
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run scripts/build_docs/build_docs.py
+
+      - name: Check the resolved versions pin Yams
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: uv run scripts/check_resolved_pins/check_resolved_pins.py
+
+      - name: Check the resolved versions did not drift
+        if: needs.plan.outputs.run_heavy == 'true'
+        run: git diff --exit-code Package.resolved Examples/Package.resolved
+
+  # On multi-leg runs (tags, scope=full), compile root tests and Examples once
+  # so every matrix cell executes `swift test --skip-build`.
+  build-tests:
+    name: build tests
+    needs: plan
+    if: needs.plan.outputs.run_heavy == 'true' && needs.plan.outputs.build_once == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Python tool runner
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.0"
+
+      - name: Restore the SwiftPM cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/org.swift.swiftpm
+            .build
+            Examples/.build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-buildtests-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-buildtests-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-buildtests-
+
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2"
+
+      - name: Build root tests and workspace CLI
+        run: swift build --build-tests --traits YAMLWorkspaces --force-resolved-versions
+
+      - name: Build examples tests
+        run: swift build --package-path Examples --build-tests --force-resolved-versions
+
+      - name: Check the resolved versions did not drift
+        run: git diff --exit-code Package.resolved Examples/Package.resolved
+
+      - name: Pack compiled build artifacts
+        run: tar -cf "${RUNNER_TEMP}/prebuilt-tests.tar" .build Examples/.build
+
+      - name: Upload compiled build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-tests-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/prebuilt-tests.tar
+          retention-days: 1
 
   # The releases the library refuses. Each is built from its own tag and run
   # against only the version check suites: the claim is that a daemon below the
@@ -87,8 +325,10 @@ jobs:
   # whole table, so only a tag and a full-scope dispatch run them.
   refusal:
     name: ubuntu-24.04 / tmux ${{ matrix.tmux }} (refused)
-    needs: plan
-    if: needs.plan.outputs.refusal_planned == 'true'
+    needs:
+      - plan
+      - build-tests
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_heavy == 'true' && needs.plan.outputs.refusal_planned == 'true' && (needs.build-tests.result == 'success' || needs.build-tests.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -126,12 +366,29 @@ jobs:
           prefix: /home/runner/tmux-${{ matrix.client }}
           add-to-path: false
 
+      - name: Download prebuilt tests
+        if: needs.plan.outputs.build_once == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: prebuilt-tests-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack prebuilt tests
+        if: needs.plan.outputs.build_once == 'true'
+        run: tar -xf "${RUNNER_TEMP}/prebuilt-tests.tar"
+
       - name: Restore the SwiftPM cache
+        if: needs.plan.outputs.build_once != 'true'
         uses: actions/cache@v6
         with:
-          path: ~/.cache/org.swift.swiftpm
-          key: swiftpm-linux-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}
-          restore-keys: swiftpm-linux-
+          path: |
+            ~/.cache/org.swift.swiftpm
+            .build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-refusal-${{ matrix.swift }}-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-refusal-${{ matrix.swift }}-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-refusal-${{ matrix.swift }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Swift
         uses: swift-actions/setup-swift@v2
@@ -155,11 +412,20 @@ jobs:
           LIBTMUX_EXPECT_REFUSAL: "1"
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
           LIBTMUX_TMUX_CLIENT_BIN: ${{ steps.client.outputs.binary }}
-        run: scripts/swift_test/swift_test.py --force-resolved-versions --filter VersionCheck
+          BUILD_ONCE: ${{ needs.plan.outputs.build_once }}
+        run: |
+          if [ "$BUILD_ONCE" = "true" ]; then
+            scripts/swift_test/swift_test.py --skip-build --traits YAMLWorkspaces --force-resolved-versions --filter VersionCheck
+          else
+            scripts/swift_test/swift_test.py --force-resolved-versions --filter VersionCheck
+          fi
 
   test:
     name: ${{ matrix.os }} / tmux ${{ matrix.tmux }} / swift ${{ matrix.swift }}
-    needs: plan
+    needs:
+      - plan
+      - build-tests
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_heavy == 'true' && (needs.build-tests.result == 'success' || needs.build-tests.result == 'skipped')
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -216,14 +482,32 @@ jobs:
           prefix: /home/runner/tmux-${{ matrix.client }}
           add-to-path: false
 
+      - name: Download prebuilt tests
+        if: needs.plan.outputs.build_once == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: prebuilt-tests-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack prebuilt tests
+        if: needs.plan.outputs.build_once == 'true'
+        run: tar -xf "${RUNNER_TEMP}/prebuilt-tests.tar"
+
       # Resolving fetches five repositories on every run, and a clone that
       # times out fails a lane that has nothing wrong with it.
       - name: Restore the SwiftPM cache
+        if: needs.plan.outputs.build_once != 'true'
         uses: actions/cache@v6
         with:
-          path: ~/.cache/org.swift.swiftpm
-          key: swiftpm-linux-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}
-          restore-keys: swiftpm-linux-
+          path: |
+            ~/.cache/org.swift.swiftpm
+            .build
+            Examples/.build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-test-${{ matrix.swift }}-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-test-${{ matrix.swift }}-${{ hashFiles('Package.resolved', 'Examples/Package.resolved', 'Tools/McpSwap/Package.resolved') }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-test-${{ matrix.swift }}-
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Swift
         uses: swift-actions/setup-swift@v2
@@ -239,118 +523,6 @@ jobs:
         with:
           limit-access-to-actor: true
 
-      - name: Check formatting
-        run: >-
-          swift format lint --recursive --strict
-          Sources Tests Examples Benchmarks
-          Tools/McpSwap/Sources/McpSwapCore Tools/McpSwap/Sources/McpSwap
-          Tools/McpSwap/Tests Package.swift Tools/McpSwap/Package.swift
-
-      - name: Test the private MCP swap tool
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: swift test --package-path Tools/McpSwap --jobs 5 --force-resolved-versions
-
-      - name: Check the private MCP swap C shim formatting
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: >-
-          clang-format --dry-run --Werror
-          Tools/McpSwap/Sources/CMcpSwap/mcp_swap.c
-          Tools/McpSwap/Sources/CMcpSwap/include/mcp_swap.h
-
-      # The checks below are about the repository rather than the platform, so
-      # one lane runs them: the one on the newest released tmux and the pinned
-      # toolchain. A missing DocC link is not a per-runner fact. The two that
-      # run a tmux binary stay on the release they were written against, which
-      # the whole table includes and a push does not.
-
-      # ruff, ty and pytest come from scripts/uv.lock, so a new release of any
-      # of them cannot turn CI red on a commit that touched no Python. The leak
-      # tests start the leg's tmux, so they run against the release under test
-      # instead of whatever the runner carries.
-      - name: Check the format of the scripts
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --python 3.12 --locked --group dev ruff format --check scripts
-
-      - name: Lint the scripts
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --python 3.12 --locked --group dev ruff check scripts
-
-      - name: Check the types of the scripts
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run --project scripts --python 3.12 --locked --group dev ty check --project scripts --error-on-warning
-
-      - name: Test the scripts
-        if: runner.os == 'Linux' && matrix.repo_checks
-        env:
-          LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
-        run: uv run --project scripts --python 3.12 --locked --group dev pytest scripts
-
-      # The examples package compiles every documented example, so one that no
-      # longer builds fails the job below. This checks the other half: that the
-      # examples on the page are the ones in the package, rather than copies
-      # that drifted — and that the number of them actually run has not slid.
-      - name: Check documented examples are mapped
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_examples/check_examples.py --min-executed 40
-
-      # A README link is a claim about where something lives, and a moved
-      # directory or a renamed type breaks it without touching the page. This
-      # reads the tree rather than the network, so a link added before the
-      # documentation publishes does not fail here.
-      - name: Check README links resolve
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_readme_links/check_readme_links.py
-
-      # AGENTS.md states the socket-namespace rule in prose; this is what makes
-      # it fail rather than be remembered. `/tmp` is shared with every other
-      # libtmux port on the machine.
-      - name: Check every socket names this port
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_socket_namespace/check_socket_namespace.py
-
-      # A continuation nobody resumes does not fail slowly, it never returns —
-      # and a `.timeLimit` cannot end it, because the limit cancels the case
-      # and then waits for it. Six hours of one lane were spent that way.
-      - name: Check every continuation answers cancellation
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_continuations/check_continuations.py
-
-      # Ruff reports EXE001 on the runner but not locally, so the mode a file
-      # was committed with is checked here too, where it can be reproduced.
-      - name: Check shebanged files are executable
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_script_modes/check_script_modes.py
-
-      # A pin that names a version nobody tagged sends a reader nowhere, and
-      # the release workflow refuses a tag this file disagrees with.
-      - name: Check every version pin agrees
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_version/check_version.py
-
-      # The tmux versions CI runs come from scripts/ci_plan/tmux-matrix.json.
-      # This fails when the README, the DocC pages or CONTRIBUTING say something
-      # else, or when this workflow grows a list or a tmate step of its own.
-      - name: Check the CI plan and the docs agree
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/ci_plan/check_ci.py
-
-      # A changelog entry leads with an identifier, which is what makes it go
-      # stale silently: a renamed symbol still reads fine on the page.
-      - name: Check every changelog symbol resolves
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/check_changelog_symbols/check_changelog_symbols.py
-
-      # The release notes are built from every product's changelog, so a
-      # product that lost its file, its Unreleased section or its place in
-      # Package.swift has to fail here rather than at the tag.
-      - name: Check every product keeps its changelog
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/changelogs/changelogs.py check
-
-      - name: Build documentation
-        if: runner.os == 'Linux' && matrix.repo_checks
-        run: uv run scripts/build_docs/build_docs.py
-
       # The documented process and round-trip counts are the benchmark's own
       # output. If they have drifted from what the code now does, the table is
       # wrong and saying so here is cheaper than a reader trusting it.
@@ -360,12 +532,6 @@ jobs:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
         run: uv run scripts/update_mode_matrix/update_mode_matrix.py --check
 
-      # The trait is off by default, so this proves the configuration a consumer
-      # gets without asking for anything still compiles. Resolved-version
-      # enforcement keeps the tracked superset unchanged when Yams is unused.
-      - name: Build with default traits
-        run: swift build --force-resolved-versions
-
       # Every test resolves its tmux through LIBTMUX_TEST_TMUX, so the whole
       # suite runs against the release being exercised rather than whatever the
       # runner happens to ship. A leg that has no separate client is its own.
@@ -374,11 +540,6 @@ jobs:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
         run: '"$LIBTMUX_TEST_TMUX" -V'
 
-      # The script clears TMUX, TMUX_PANE and LIBTMUX_SOCKET* and gives each
-      # run its own TMUX_TMPDIR, where tmux resolves a socket *name*. Doing
-      # that before the process starts keeps the fixture out of `environ`,
-      # which other cases are concurrently reading.
-      #
       # The examples are their own package, so the root invocation does not
       # reach them. Their resolved-version flag enforces
       # `Examples/Package.resolved` and leaves the root lock alone.
@@ -386,7 +547,13 @@ jobs:
         env:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
           LIBTMUX_TMUX_CLIENT_BIN: ${{ steps.client.outputs.binary || steps.tmux.outputs.binary }}
-        run: scripts/swift_test/swift_test.py --package-path Examples --force-resolved-versions
+          BUILD_ONCE: ${{ needs.plan.outputs.build_once }}
+        run: |
+          if [ "$BUILD_ONCE" = "true" ]; then
+            scripts/swift_test/swift_test.py --skip-build --package-path Examples --force-resolved-versions
+          else
+            scripts/swift_test/swift_test.py --package-path Examples --force-resolved-versions
+          fi
 
       # Named rather than left to the default: the YAML reader and the six
       # tests behind it are only built when the trait is on.
@@ -394,7 +561,13 @@ jobs:
         env:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
           LIBTMUX_TMUX_CLIENT_BIN: ${{ steps.client.outputs.binary || steps.tmux.outputs.binary }}
-        run: scripts/swift_test/swift_test.py --traits YAMLWorkspaces --force-resolved-versions
+          BUILD_ONCE: ${{ needs.plan.outputs.build_once }}
+        run: |
+          if [ "$BUILD_ONCE" = "true" ]; then
+            scripts/swift_test/swift_test.py --skip-build --traits YAMLWorkspaces --force-resolved-versions
+          else
+            scripts/swift_test/swift_test.py --traits YAMLWorkspaces --force-resolved-versions
+          fi
 
       - name: Stage the workspace CLI
         env:
@@ -418,11 +591,6 @@ jobs:
           LIBTMUX_TEST_TMUX: ${{ steps.tmux.outputs.binary }}
         run: uv run scripts/check_workspace/check_workspace_attach.py "$STAGED_CLI" "$LIBTMUX_TEST_TMUX"
 
-      # `Package.resolved` tracks a superset that includes Yams even when the
-      # trait is off, and a trait-off `swift test` resolves without it and
-      # rewrites the file to drop that pin. Checking the committed file is what
-      # catches the drift, because a run that already has it never restores it;
-      # the diff beside it catches a step here rewriting the lock instead.
       - name: Check the resolved versions pin Yams
         run: uv run scripts/check_resolved_pins/check_resolved_pins.py
 
@@ -439,15 +607,17 @@ jobs:
   # The one check that means "CI passed". Naming every leg in branch protection
   # would mean editing the rule whenever the table changes, and a leg that is
   # renamed and forgotten would stop being required without anything saying so.
-  # Every job must have succeeded; `refusal` must have been skipped when the
-  # plan put it out of scope.
+  # Every job must have succeeded; `refusal`, `build-tests` and `test` skip when
+  # the plan puts them out of scope.
   required:
     if: always()
     needs:
       - plan
+      - gates
+      - build-tests
       - refusal
       - test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
     timeout-minutes: 5
@@ -464,6 +634,11 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           REFUSAL_PLANNED: ${{ needs.plan.outputs.refusal_planned }}
+          RUN_HEAVY: ${{ needs.plan.outputs.run_heavy }}
+          BUILD_ONCE: ${{ needs.plan.outputs.build_once }}
         run: |
           uv run scripts/ci_plan/ci_plan.py verify \
-            --needs "$NEEDS" --refusal-planned "$REFUSAL_PLANNED"
+            --needs "$NEEDS" \
+            --refusal-planned "$REFUSAL_PLANNED" \
+            --run-heavy "$RUN_HEAVY" \
+            --build-once "$BUILD_ONCE"
