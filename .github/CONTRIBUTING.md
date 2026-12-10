@@ -643,8 +643,8 @@ $ gh workflow run release --ref master -f dry_run=true
 | Platforms | Linux and macOS; `Package.swift` declares `macOS(.v13)` |
 | tmux | 3.3a, 3.4, 3.5, 3.6, 3.7, 3.7a, 3.7b, 3.8, master |
 
-A push or pull request builds the oldest and newest of those, 3.3a and 3.8, from
-their release tarballs and runs the suite against each on Linux. A tag, and a
+Pull requests and pushes to `master` build 3.3a and 3.8 from their release
+tarballs and run the suite against each on Linux. A tag, and a
 dispatch with `scope=full`, do the same for every one of them, with master as a
 pinned commit. macOS is supported on a best-effort basis and has no
 CI lane. What differs on Darwin is this package's own handling rather than
