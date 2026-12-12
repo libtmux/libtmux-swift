@@ -208,78 +208,35 @@ import Testing
     try withRecoveryFixture { roots in
         try FileManager.default.createDirectory(
             at: roots.swapDirectory, withIntermediateDirectories: true)
-        let process = Process()
+        let input = Pipe()
         let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [
-            "python3", "-c",
-            """
-            import fcntl, os, sys, time
-            descriptor = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
-            os.fchmod(descriptor, 0o600)
-            fcntl.lockf(descriptor, fcntl.LOCK_EX)
-            print("ready", flush=True)
-            time.sleep(0.2)
-            os.ftruncate(descriptor, 0)
-            os.write(descriptor, b"foreign-lock-token")
-            os.fsync(descriptor)
-            time.sleep(0.4)
-            fcntl.lockf(descriptor, fcntl.LOCK_UN)
-            os.close(descriptor)
-            """,
-            roots.lockFile.path,
-        ]
-        process.standardOutput = output
-        process.standardError = Pipe()
-        try process.run()
+        let process = try recordLockClient(roots.lockFile, input: input, output: output)
         defer {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
         }
         let ready = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-        #expect(ready == "ready\n")
+        try #require(ready == "acquired\n")
 
-        let started = Date()
-        let lock = try TransactionLock.acquire(roots: roots)
-        let waited = Date().timeIntervalSince(started)
-        lock.release()
-
-        #expect(waited >= 0.4)
+        let lock = try TransactionLock.acquire(roots: roots) {
+            try input.fileHandleForWriting.close()
+        }
+        defer { lock.release() }
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        #expect(lock.identity.size == "foreign-lock-token".utf8.count)
     }
 }
 
 @Test func transactionRecordLockRemainsHeldAcrossIdentityVerification() throws {
     try withRecoveryFixture { roots in
-        let lock = try TransactionLock.acquire(roots: roots)
-        defer { lock.release() }
-        for _ in 0..<5 { try lock.verify() }
-
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [
-            "python3", "-c",
-            """
-            import fcntl, os, sys
-            descriptor = os.open(sys.argv[1], os.O_RDWR)
-            try:
-                fcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                print("blocked")
-            else:
-                print("acquired")
-            os.close(descriptor)
-            """,
-            roots.lockFile.path,
-        ]
-        process.standardOutput = output
-        process.standardError = Pipe()
-        try process.run()
-        process.waitUntilExit()
-
-        #expect(
-            String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                == "blocked\n")
+        do {
+            let lock = try TransactionLock.acquire(roots: roots)
+            defer { lock.release() }
+            for _ in 0..<5 { try lock.verify() }
+            #expect(try externalRecordLockIsBlocked(roots.lockFile))
+        }
+        #expect(try !externalRecordLockIsBlocked(roots.lockFile))
     }
 }
 
@@ -299,7 +256,7 @@ import Testing
             #expect(throws: SwapError.self) {
                 try rejectLockAliasesBeforeRead([artifact], lock: lock)
             }
-            try expectExternalRecordLockContenderBlocked(roots.lockFile)
+            #expect(try externalRecordLockIsBlocked(roots.lockFile))
             try FileManager.default.removeItem(at: artifact)
             try lock.verify()
         }
@@ -332,30 +289,22 @@ private func withRecoveryFixture(_ body: (Roots) throws -> Void) throws {
         ))
 }
 
-private func expectExternalRecordLockContenderBlocked(_ lockFile: URL) throws {
+private func recordLockClient(_ path: URL, input: Pipe? = nil, output: Pipe) throws -> Process {
     let process = Process()
-    let output = Pipe()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [
-        "python3", "-c",
-        """
-        import fcntl, os, sys
-        descriptor = os.open(sys.argv[1], os.O_RDWR)
-        try:
-            fcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("blocked")
-        else:
-            print("acquired")
-        os.close(descriptor)
-        """,
-        lockFile.path,
-    ]
+    process.executableURL = swapTestChild
+    process.arguments = [input == nil ? "probe" : "hold", path.path]
+    process.standardInput = input
     process.standardOutput = output
-    process.standardError = Pipe()
     try process.run()
+    return process
+}
+
+func externalRecordLockIsBlocked(_ path: URL) throws -> Bool {
+    let output = Pipe()
+    let process = try recordLockClient(path, output: output)
     process.waitUntilExit()
-    #expect(
-        String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            == "blocked\n")
+    try #require(process.terminationStatus == 0)
+    let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    try #require(result == "blocked\n" || result == "acquired\n")
+    return result == "blocked\n"
 }
