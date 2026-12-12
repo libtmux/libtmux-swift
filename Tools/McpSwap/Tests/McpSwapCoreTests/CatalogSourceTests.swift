@@ -143,28 +143,65 @@ import Testing
     }
 }
 
-@Test func pullRequestSourceAndRemoteNormalizationRetainCompatibility() throws {
-    let cases = [
-        ("git+ssh://git@github.com/o/n.git", "https://github.com/o/n"),
-        ("ssh://git@github.com/o/n.git", "https://github.com/o/n"),
-        ("git@github.com:o/n.git", "https://github.com/o/n"),
-        ("https://github.com/o/n.git", "https://github.com/o/n"),
-        ("git@git.example.com:team/n.git", "https://git.example.com/team/n"),
-    ]
-    for (input, expected) in cases {
-        #expect(try normalizeRemoteURL(input) == expected)
+@Test func pullRequestUsesAnIsolatedSwiftCheckoutPinnedToTheAdvertisedCommit() throws {
+    try withTemporaryDirectory { directory in
+        let repo = directory.appending(path: "repo")
+        let cache = directory.appending(path: "cache")
+        let roots = try Roots(
+            home: directory, configHome: directory, stateHome: directory.appending(path: "state"))
+        let cursor = try #require(knownClients(roots: roots).first { $0.name == .cursor })
+        let original = Data(#"{"mcpServers":{}}"#.utf8)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: cursor.configPath.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try original.write(to: cursor.configPath)
+        try manifest(executable: "libtmux-mcp").write(
+            to: repo.appending(path: "Package.swift"), atomically: true, encoding: .utf8)
+        try runGit(["init", "--quiet"], in: repo)
+        try runGit(["remote", "add", "origin", repo.absoluteString], in: repo)
+        try runGit(["add", "Package.swift"], in: repo)
+        try runGit(
+            [
+                "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet",
+                "--no-gpg-sign", "-m", "fixture",
+            ], in: repo)
+        try runGit(["update-ref", "refs/pull/15/head", "HEAD"], in: repo)
+        let localOnly = repo.appending(path: "local-only")
+        try Data().write(to: localOnly)
+
+        var probes: [ServerSpec] = []
+        let engine = SwapEngine(
+            roots: roots, environment: ["XDG_CACHE_HOME": cache.path],
+            executableLookup: { _ in URL(fileURLWithPath: "/bin/swift") },
+            preflightAction: { _, _, spec in probes.append(spec) })
+        var request = UseRequest(repo: repo, pullRequest: 15, clients: [.cursor], dryRun: true)
+        let preview = try engine.use(request)
+        #expect(try Data(contentsOf: cursor.configPath) == original)
+        #expect(!FileManager.default.fileExists(atPath: cache.path))
+        #expect(probes.isEmpty)
+
+        request.dryRun = false
+        let report = try engine.use(request)
+        #expect(report.changes.first?.after == preview.changes.first?.after)
+        let spec = try #require(probes.first)
+        #expect(spec.command == "/bin/swift")
+        let checkout = try #require(spec.localRepository)
+        #expect(checkout.path.hasPrefix(cache.path + "/"))
+        #expect(spec.arguments == ["run", "--package-path", checkout.path, "libtmux-mcp"])
+        #expect(
+            FileManager.default.fileExists(atPath: checkout.appending(path: "Package.swift").path))
+        #expect(
+            !FileManager.default.fileExists(atPath: checkout.appending(path: "local-only").path))
+        #expect(try engine.use(request).changes.isEmpty)
+        #expect(probes.count == 1)
+        #expect(FileManager.default.fileExists(atPath: localOnly.path))
+
+        try Data().write(to: checkout.appending(path: "Package@swift-6.swift"))
+        #expect(throws: SwapError.self) { _ = try engine.use(request) }
+        #expect(try Data(contentsOf: cursor.configPath) == report.changes.first?.after)
+        _ = try engine.revert(RevertRequest(clients: [.cursor]))
+        #expect(try Data(contentsOf: cursor.configPath) == original)
     }
-    #expect(
-        try buildPullRequestSpec(
-            repoURL: "https://github.com/o/n", number: 15, entry: "libtmux-mcp")
-            == ServerSpec(
-                command: "uvx",
-                arguments: [
-                    "--from", "git+https://github.com/o/n@refs/pull/15/head", "libtmux-mcp",
-                ],
-                environment: [:]
-            )
-    )
 }
 
 @Test func pullRequestRemoteDerivationHonorsGitURLRewrites() throws {

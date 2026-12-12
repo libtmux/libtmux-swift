@@ -217,23 +217,6 @@ struct ServerSpec: Equatable, Codable, Sendable {
         }
     }
 
-    var pullRequest: (url: String, number: Int)? {
-        guard command == "uvx" else { return nil }
-        let expression = try? NSRegularExpression(
-            pattern: #"^git\+(.+)@refs/pull/([1-9][0-9]*)/head$"#
-        )
-        for argument in arguments {
-            let range = NSRange(argument.startIndex..., in: argument)
-            guard let match = expression?.firstMatch(in: argument, range: range),
-                let urlRange = Range(match.range(at: 1), in: argument),
-                let numberRange = Range(match.range(at: 2), in: argument),
-                let number = Int(argument[numberRange])
-            else { continue }
-            return (String(argument[urlRange]), number)
-        }
-        return nil
-    }
-
     var localRepository: URL? {
         if URL(fileURLWithPath: command).lastPathComponent == "swift",
             let option = arguments.firstIndex(of: "--package-path"),
@@ -290,19 +273,8 @@ func buildLocalSpec(
     let metadata = try resolveRepoMetadata(repo: repo)
     switch flavor {
     case .dev:
-        guard let executable = executableLookup("swift") else {
-            throw SwapError.message("swift is not available on PATH")
-        }
-        let absolute =
-            executable.path.hasPrefix("/")
-            ? executable.standardizedFileURL
-            : URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appending(path: executable.path).standardizedFileURL
-        return ServerSpec(
-            command: absolute.path,
-            arguments: ["run", "--package-path", metadata.package.path, entry],
-            environment: [:]
-        )
+        return try swiftRunSpec(
+            package: metadata.package, entry: entry, executableLookup: executableLookup)
     case .installed:
         return ServerSpec(command: entry, arguments: [], environment: [:])
     case .debug, .release:
@@ -321,36 +293,106 @@ func buildLocalSpec(
     }
 }
 
-func buildPullRequestSpec(repoURL: String, number: Int, entry: String) throws -> ServerSpec {
-    guard number > 0 else { throw SwapError.message("pull request number must be positive") }
+private func swiftRunSpec(package: URL, entry: String, executableLookup: (String) -> URL?) throws
+    -> ServerSpec
+{
+    guard let executable = executableLookup("swift") else {
+        throw SwapError.message("swift is not available on PATH")
+    }
     return ServerSpec(
-        command: "uvx",
-        arguments: ["--from", "git+\(repoURL)@refs/pull/\(number)/head", entry],
+        command: executable.standardizedFileURL.path,
+        arguments: ["run", "--package-path", package.path, entry],
         environment: [:]
     )
 }
 
-func normalizeRemoteURL(_ raw: String) throws -> String {
-    var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if value.hasPrefix("git+") { value.removeFirst(4) }
-    if value.hasPrefix("ssh://") {
-        value = "https://" + value.dropFirst(6)
-    } else if !value.contains("://"), let colon = value.firstIndex(of: ":") {
-        value = "https://" + value[..<colon] + "/" + value[value.index(after: colon)...]
+struct PullRequestSource {
+    private let checkout: URL
+    private let ref: String
+    private let revision: String
+
+    init(repo: URL, number: Int, cache: URL) throws {
+        guard number > 0 else { throw SwapError.message("pull request number must be positive") }
+        ref = "refs/pull/\(number)/head"
+        let head = try git(["ls-remote", "--exit-code", "origin", ref], in: repo)
+        let fields = head.split(separator: "\t")
+        guard fields.count == 2, fields[1] == ref, [40, 64].contains(fields[0].count),
+            fields[0].allSatisfy(\.isHexDigit)
+        else { throw SwapError.message("origin did not return a commit for \(ref)") }
+        revision = String(fields[0])
+        checkout = cache.appending(path: "libtmux-mcp-dev/swift/pr-\(number)/\(revision)")
     }
-    guard let scheme = value.range(of: "://") else {
-        throw SwapError.message("cannot normalize remote URL \(raw.debugDescription)")
+
+    func spec(entry: String, executableLookup: (String) -> URL?) throws -> ServerSpec {
+        try swiftRunSpec(package: checkout, entry: entry, executableLookup: executableLookup)
     }
-    let prefix = String(value[..<scheme.upperBound])
-    let remainder = String(value[scheme.upperBound...])
-    let pieces = remainder.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-    guard pieces.count == 2 else {
-        throw SwapError.message("cannot normalize remote URL \(raw.debugDescription)")
+
+    func prepare(repo: URL) throws {
+        let files = FileManager.default
+        if !files.fileExists(atPath: checkout.path) {
+            let parent = checkout.deletingLastPathComponent()
+            let staging = parent.appending(path: UUID().uuidString)
+            try files.createDirectory(
+                at: staging, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: NSNumber(value: UInt16(0o700))])
+            defer { try? files.removeItem(at: staging) }
+            let remote = try gitRemoteURL(repo: repo)
+            let format = revision.count == 40 ? "sha1" : "sha256"
+            try git(["init", "--quiet", "--object-format=\(format)"], in: staging)
+            try git(
+                [
+                    "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", "--",
+                    remote, ref,
+                ],
+                in: staging)
+            // If the ref moved since planning, never substitute the new head.
+            try git(["checkout", "--quiet", "--detach", revision], in: staging)
+            try files.moveItem(at: staging, to: checkout)
+        }
+        guard try FileIdentity.captureMetadata(checkout, follow: false).kind == .directory,
+            try git(["rev-parse", "HEAD"], in: checkout) == revision,
+            try git(
+                [
+                    "status", "--porcelain", "--untracked-files=normal", "--", ".",
+                    ":(exclude).build", ":(exclude).swiftpm",
+                ],
+                in: checkout
+            ).isEmpty,
+            files.fileExists(atPath: checkout.appending(path: "Package.swift").path)
+        else { throw SwapError.message("expected a clean Swift package at \(checkout.path)") }
     }
-    let authority = pieces[0].split(separator: "@").last.map(String.init) ?? ""
-    var path = String(pieces[1])
-    if path.hasSuffix(".git") { path.removeLast(4) }
-    return "\(prefix)\(authority)/\(path)"
+}
+
+func gitRemoteURL(repo: URL) throws -> String {
+    let remote = try git(["remote", "get-url", "origin"], in: repo)
+    if remote.hasPrefix("/") || remote.contains(":") { return remote }
+    return repo.appending(path: remote).standardizedFileURL.path
+}
+
+@discardableResult
+private func git(_ arguments: [String], in repo: URL) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["git", "-C", repo.path] + arguments
+    var environment = ProcessInfo.processInfo.environment
+    for key in [
+        "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+    ] {
+        environment.removeValue(forKey: key)
+    }
+    environment["GIT_TERMINAL_PROMPT"] = "0"
+    process.environment = environment
+    process.standardInput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    let output = Pipe()
+    process.standardOutput = output
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        throw SwapError.message("git \(arguments[0]) failed while preparing the pull request")
+    }
+    return try strictUTF8(data, label: "git output").trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 func executableOnPath(_ name: String) -> URL? {

@@ -59,7 +59,7 @@ enum CLIParser {
                 Usage: mcp-swap use-local [options]
 
                   --repo PATH             Repository root (default: .)
-                  --pr N                  Use git+REMOTE@refs/pull/N/head through uvx
+                  --pr N                  Run the Swift package at pull request N from origin
                   --flavour VALUE         dev, debug, release, or installed (default: dev)
                   --no-preflight          Skip the MCP initialize round trip
                   --server NAME           Override the Package.swift-derived server name
@@ -469,11 +469,15 @@ private func stableRead(_ url: URL) throws -> Data {
 }
 
 private func describe(_ spec: ServerSpec, repo: URL) -> String {
-    if let pullRequest = spec.pullRequest {
-        return "PR #\(pullRequest.number): \(pullRequest.url)"
-    }
-    if spec.command == "swift", spec.arguments.contains(repo.path) {
-        return "local: this repo"
+    if let source = spec.localRepository {
+        let parent = source.deletingLastPathComponent()
+        if parent.lastPathComponent.hasPrefix("pr-"),
+            parent.deletingLastPathComponent().lastPathComponent == "swift"
+        {
+            return
+                "PR #\(parent.lastPathComponent.dropFirst(3)) at \(source.lastPathComponent.prefix(12))"
+        }
+        if source.path == repo.standardizedFileURL.path { return "local: this repo" }
     }
     if spec.command.hasPrefix(repo.path + "/") { return "local: this repo" }
     if spec.command == "uvx" {
