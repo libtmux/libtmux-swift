@@ -606,30 +606,3 @@ private func withEngineFixture(_ body: (EngineFixture) throws -> Void) throws {
     defer { try? FileManager.default.removeItem(at: root) }
     try body(try EngineFixture(root: root))
 }
-
-private func externalRecordLockIsBlocked(_ path: URL) throws -> Bool {
-    let process = Process()
-    let output = Pipe()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = [
-        "python3", "-c",
-        """
-        import fcntl, os, sys
-        descriptor = os.open(sys.argv[1], os.O_RDWR)
-        try:
-            fcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("blocked")
-        else:
-            print("acquired")
-        os.close(descriptor)
-        """,
-        path.path,
-    ]
-    process.standardOutput = output
-    process.standardError = Pipe()
-    try process.run()
-    process.waitUntilExit()
-    return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        == "blocked\n"
-}

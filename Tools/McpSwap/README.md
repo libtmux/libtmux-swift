@@ -72,7 +72,7 @@ the server name, so an executable named `libtmux-mcp` produces the server key
 | `debug` | `<repo>/.build/debug/<entry>` | Build the debug executable first |
 | `release` | `<repo>/.build/release/<entry>` | Build the release executable first |
 | `installed` | `<entry>` | Put the published executable on `PATH` |
-| `--pr N` | `uvx --from git+<origin>@refs/pull/N/head <entry>` | Put `uvx` on `PATH`; the ref is resolved by preflight |
+| `--pr N` | `swift run --package-path <checkout> <entry>` | Git reads `refs/pull/N/head` from `origin` and caches the commit separately |
 
 Select a prebuilt debug executable:
 
@@ -92,11 +92,20 @@ Select an installed executable:
 $ swift run --package-path Tools/McpSwap mcp-swap use-local --flavour installed
 ```
 
-Point at a pull request without checking it out:
+Run a trusted pull request while keeping your working tree intact.
 
 ```console
 $ swift run --package-path Tools/McpSwap mcp-swap use-local --pr 115
 ```
+
+The swap pins the commit advertised by `origin`. Run the command again to
+pick up a new head. Preflight builds and runs code from that commit.
+`--dry-run` queries the ref and prints the plan without fetching or running it.
+
+Keep the checkout under
+`$XDG_CACHE_HOME/libtmux-mcp-dev/swift/pr-<number>/<commit>` while a client
+uses it. The cache defaults to `~/.cache`. After reverting, you can remove
+unused checkouts.
 
 Override a repository whose registered server key differs from the derived name:
 

@@ -9,104 +9,56 @@ import Testing
     import Darwin
 #endif
 
-@Test func preflightCompletesInitializeAndPassesTheFinalEnvironment() throws {
-    try withPreflightFixture { root in
-        let server = root.appending(path: "server.sh")
-        try script(
-            """
-            #!/bin/sh
-            IFS= read -r request
-            test "$MCP_SWAP_PROBE" = expected || exit 7
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
-            """,
-            at: server
-        )
-        let spec = ServerSpec(
-            command: server.path,
-            arguments: [],
-            environment: ["MCP_SWAP_PROBE": "expected"]
-        )
+var swapTestChild: URL {
+    #if os(macOS)
+        final class TestBundle {}
+        let directory = Bundle(for: TestBundle.self).bundleURL.deletingLastPathComponent()
+    #else
+        let directory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+    #endif
+    return directory.appending(path: "SwapTestChild")
+}
 
-        try preflight(spec, timeout: 3)
-    }
+private func server(_ mode: String, _ args: String..., environment: [String: String] = [:])
+    -> ServerSpec
+{
+    ServerSpec(command: swapTestChild.path, arguments: [mode] + args, environment: environment)
+}
+
+@Test func preflightCompletesInitializeAndPassesTheFinalEnvironment() throws {
+    try preflight(server("environment", environment: ["MCP_SWAP_PROBE": "expected"]), timeout: 3)
 }
 
 @Test func preflightResolvesAnInstalledCommandFromTheFinalEnvironmentPath() throws {
     try withPreflightFixture { root in
-        let bin = root.appending(path: "bin")
-        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        let server = bin.appending(path: "fixture-mcp")
-        try script(
-            """
-            #!/bin/sh
-            IFS= read -r request
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
-            """,
-            at: server)
-
+        try FileManager.default.createSymbolicLink(
+            at: root.appending(path: "fixture-mcp"), withDestinationURL: swapTestChild)
         try preflight(
-            ServerSpec(command: "fixture-mcp", arguments: [], environment: [:]),
+            ServerSpec(command: "fixture-mcp", arguments: ["initialize"], environment: [:]),
             timeout: 3,
-            baseEnvironment: ["PATH": bin.path])
+            baseEnvironment: ["PATH": root.path])
     }
 }
 
 @Test func preflightAcceptsALiveServerThenTerminatesAndReapsItsProcessGroup() throws {
     try withPreflightFixture { root in
-        let server = root.appending(path: "server.sh")
         let parentPID = root.appending(path: "parent.pid")
         let childPID = root.appending(path: "child.pid")
-        try script(
-            """
-            #!/bin/sh
-            printf '%s' "$$" > "$PARENT_PID_FILE"
-            sleep 30 &
-            printf '%s' "$!" > "$CHILD_PID_FILE"
-            IFS= read -r request
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}'
-            sleep 30
-            """,
-            at: server
-        )
         let start = Date()
-
-        try preflight(
-            ServerSpec(
-                command: server.path,
-                arguments: [],
-                environment: [
-                    "PARENT_PID_FILE": parentPID.path,
-                    "CHILD_PID_FILE": childPID.path,
-                ]),
-            timeout: 3)
+        try preflight(server("live", parentPID.path, childPID.path), timeout: 3)
 
         #expect(Date().timeIntervalSince(start) < 2)
-        let parent = try fixturePID(parentPID)
-        let child = try fixturePID(childPID)
-        #expect(waitUntilGone(parent))
-        #expect(waitUntilGone(child))
+        #expect(waitUntilGone(try fixturePID(parentPID)))
+        #expect(waitUntilGone(try fixturePID(childPID)))
     }
 }
 
 @Test func preflightReportsStderrWhenTheServerDoesNotAnswer() throws {
-    try withPreflightFixture { root in
-        let server = root.appending(path: "server.sh")
-        try script(
-            """
-            #!/bin/sh
-            printf '%s\n' first second 'could not initialize' >&2
-            exit 1
-            """,
-            at: server
-        )
-
-        do {
-            try preflight(
-                ServerSpec(command: server.path, arguments: [], environment: [:]), timeout: 3)
-            Issue.record("preflight accepted a server without initialize")
-        } catch let error as SwapError {
-            #expect(error.description.contains("could not initialize"))
-        }
+    do {
+        try preflight(server("error"), timeout: 3)
+        Issue.record("preflight accepted a server without initialize")
+    } catch let error as SwapError {
+        #expect(error.description.contains("could not initialize"))
     }
 }
 
@@ -119,21 +71,9 @@ import Testing
         #"{"jsonrpc":"2.0","id":1,"result":[]}"#,
         #"{"jsonrpc":"2.0","id":9,"id":1,"result":{"protocolVersion":"2025-06-18"}}"#,
     ]
-    try withPreflightFixture { root in
-        for (index, response) in invalidResponses.enumerated() {
-            let server = root.appending(path: "invalid-\(index).sh")
-            try script(
-                """
-                #!/bin/sh
-                IFS= read -r request
-                printf '%s\n' '\(response)'
-                """,
-                at: server)
-            #expect(throws: SwapError.self) {
-                try preflight(
-                    ServerSpec(command: server.path, arguments: [], environment: [:]), timeout: 3)
-            }
-        }
+    for response in invalidResponses {
+        let spec = server("reply", response)
+        #expect(throws: SwapError.self) { try preflight(spec, timeout: 3) }
     }
 }
 
@@ -144,49 +84,23 @@ import Testing
             timeout: 1
         )
     }
-    try withPreflightFixture { root in
-        let server = root.appending(path: "server.sh")
-        try script("#!/bin/sh\nsleep 10\n", at: server)
-        let start = Date()
-        #expect(throws: SwapError.self) {
-            try preflight(
-                ServerSpec(command: server.path, arguments: [], environment: [:]), timeout: 0.1)
-        }
-        #expect(Date().timeIntervalSince(start) < 2)
+    let start = Date()
+    do {
+        try preflight(server("sleep"), timeout: 0.1)
+        Issue.record("preflight accepted a silent server")
+    } catch let error as SwapError {
+        #expect(error.description.contains("no MCP response"))
     }
+    #expect(Date().timeIntervalSince(start) < 2)
 }
 
 @Test func preflightBoundsOutputAndKillsTheProducingProcessTree() throws {
     try withPreflightFixture { root in
         for stream in ["stdout", "stderr"] {
-            let server = root.appending(path: "\(stream)-server.sh")
             let childPID = root.appending(path: "\(stream)-child.pid")
-            try script(
-                """
-                #!/bin/sh
-                sleep 30 &
-                printf '%s' "$!" > "$CHILD_PID_FILE"
-                if [ "$OUTPUT_STREAM" = stderr ]; then
-                    yes x | head -c 8192 >&2
-                else
-                    yes x | head -c 8192
-                fi
-                sleep 30
-                """,
-                at: server
-            )
-
+            let spec = server(stream, childPID.path)
             do {
-                try preflight(
-                    ServerSpec(
-                        command: server.path,
-                        arguments: [],
-                        environment: [
-                            "CHILD_PID_FILE": childPID.path,
-                            "OUTPUT_STREAM": stream,
-                        ]),
-                    timeout: 3,
-                    maximumOutputBytes: 1024)
+                try preflight(spec, timeout: 3, maximumOutputBytes: 1024)
                 Issue.record("preflight accepted unbounded \(stream)")
             } catch let error as SwapError {
                 #expect(error.description.contains("output exceeded 1024 bytes"))
@@ -197,33 +111,12 @@ import Testing
 }
 
 @Test func preflightAppliesOneCombinedOutputLimit() throws {
-    try withPreflightFixture { root in
-        let server = root.appending(path: "server.sh")
-        try script(
-            """
-            #!/bin/sh
-            head -c 600 /dev/zero | tr '\\000' x
-            head -c 600 /dev/zero | tr '\\000' y >&2
-            sleep 30
-            """,
-            at: server)
-
-        do {
-            try preflight(
-                ServerSpec(command: server.path, arguments: [], environment: [:]),
-                timeout: 1,
-                maximumOutputBytes: 1024)
-            Issue.record("preflight accepted combined output over the limit")
-        } catch let error as SwapError {
-            #expect(error.description.contains("output exceeded 1024 bytes"))
-        }
+    do {
+        try preflight(server("combined"), timeout: 1, maximumOutputBytes: 1024)
+        Issue.record("preflight accepted combined output over the limit")
+    } catch let error as SwapError {
+        #expect(error.description.contains("output exceeded 1024 bytes"))
     }
-}
-
-private func script(_ body: String, at url: URL) throws {
-    try body.write(to: url, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes(
-        [.posixPermissions: NSNumber(value: UInt16(0o700))], ofItemAtPath: url.path)
 }
 
 private func withPreflightFixture(_ body: (URL) throws -> Void) throws {

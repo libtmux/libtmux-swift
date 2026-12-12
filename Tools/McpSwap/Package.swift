@@ -21,7 +21,8 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "McpSwap", dependencies: ["McpSwapCore"]),
-        .testTarget(name: "McpSwapCoreTests", dependencies: ["McpSwapCore"]),
+        .executableTarget(name: "SwapTestChild", path: "Tests/SwapTestChild"),
+        .testTarget(name: "McpSwapCoreTests", dependencies: ["McpSwapCore", "SwapTestChild"]),
     ],
     swiftLanguageModes: [.v6]
 )

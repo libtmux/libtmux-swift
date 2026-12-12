@@ -3,7 +3,6 @@ import Foundation
 struct UseRequest: Equatable, Sendable {
     var repo: URL
     var pullRequest: Int?
-    var remoteURL: String?
     var flavor: SourceFlavor
     var server: String?
     var entry: String?
@@ -16,7 +15,6 @@ struct UseRequest: Equatable, Sendable {
     init(
         repo: URL,
         pullRequest: Int? = nil,
-        remoteURL: String? = nil,
         flavor: SourceFlavor = .dev,
         server: String? = nil,
         entry: String? = nil,
@@ -28,7 +26,6 @@ struct UseRequest: Equatable, Sendable {
     ) {
         self.repo = repo
         self.pullRequest = pullRequest
-        self.remoteURL = remoteURL
         self.flavor = flavor
         self.server = server
         self.entry = entry
@@ -108,6 +105,7 @@ struct SwapEngine {
         let source = try resolveSource(request)
         let preliminary = try planUse(request, source: source, lock: nil)
         if request.dryRun { return preliminary.report }
+        try source.pullRequest?.prepare(repo: source.repo)
         if !request.noPreflight {
             for plan in preliminary.plans {
                 try preflightAction(plan.client.name, plan.scope, plan.spec)
@@ -148,17 +146,23 @@ struct SwapEngine {
         let metadata = try resolveRepoMetadata(repo: repo)
         let server = request.server ?? metadata.server
         let entry = request.entry ?? metadata.entry
+        let pullRequest: PullRequestSource?
         let spec: ServerSpec
         if let number = request.pullRequest {
-            let remote = try request.remoteURL ?? gitRemoteURL(repo: repo)
-            spec = try buildPullRequestSpec(
-                repoURL: normalizeRemoteURL(remote), number: number, entry: entry)
+            let cache =
+                environment["XDG_CACHE_HOME"].flatMap {
+                    $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+                } ?? roots.home.appending(path: ".cache")
+            let source = try PullRequestSource(repo: repo, number: number, cache: cache)
+            pullRequest = source
+            spec = try source.spec(entry: entry, executableLookup: executableLookup)
         } else {
+            pullRequest = nil
             spec = try buildLocalSpec(
                 repo: repo, entry: entry, flavor: request.flavor,
                 executableLookup: executableLookup)
         }
-        return ResolvedSource(repo: repo, server: server, spec: spec)
+        return ResolvedSource(repo: repo, server: server, spec: spec, pullRequest: pullRequest)
     }
 
     private func planUse(
@@ -203,7 +207,7 @@ struct SwapEngine {
             }
             var spec = source.spec
             spec.environment = environment
-            if let current, pointsAt(current, spec), current.environment == spec.environment {
+            if current == spec {
                 continue
             }
             let mutation = try ConfigCodec.settingServer(
@@ -882,6 +886,7 @@ private struct ResolvedSource {
     let repo: URL
     let server: String
     let spec: ServerSpec
+    let pullRequest: PullRequestSource?
 }
 
 private struct AuthenticatedFile {
@@ -1030,15 +1035,6 @@ private func label(_ client: ClientName, _ scope: Scope) -> String {
     client == .claude ? stateKey(client, scope) : client.rawValue
 }
 
-private func pointsAt(_ current: ServerSpec, _ target: ServerSpec) -> Bool {
-    if let pullRequest = target.pullRequest {
-        guard let currentPullRequest = current.pullRequest else { return false }
-        return currentPullRequest.url == pullRequest.url
-            && currentPullRequest.number == pullRequest.number
-    }
-    return current.command == target.command && current.arguments == target.arguments
-}
-
 private func pathExists(_ url: URL) -> Bool {
     (try? FileIdentity.captureMetadata(url, follow: false)) != nil
 }
@@ -1125,23 +1121,4 @@ private func recoveryFiles(_ state: StateCommit) -> [StagedFile] {
 private func required<T>(_ value: T?, _ label: String) throws -> T {
     guard let value else { throw SwapError.message("missing \(label)") }
     return value
-}
-
-func gitRemoteURL(repo: URL) throws -> String {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["git", "-C", repo.path, "remote", "get-url", "origin"]
-    let output = Pipe()
-    process.standardOutput = output
-    process.standardError = Pipe()
-    do { try process.run() } catch {
-        throw SwapError.message("could not inspect origin remote: \(error)")
-    }
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else {
-        throw SwapError.message("origin remote is not configured")
-    }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    return try strictUTF8(data, label: "origin remote").trimmingCharacters(
-        in: .whitespacesAndNewlines)
 }
