@@ -380,7 +380,7 @@ $ swift package \
 The support scripts under `scripts/` are typed Python, and
 [`SCRIPTS.md`](SCRIPTS.md) says what may stay there. `scripts/pyproject.toml`
 holds the Ruff, ty and pytest settings, and `scripts/uv.lock` pins the tools.
-The CI script checks run on Python 3.12. Only the exact ty pin is exempt from
+The CI script checks run on Python 3.12. Only ty and ruff are exempt from
 the three-day package cooldown.
 Check formatting:
 
