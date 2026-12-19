@@ -86,6 +86,13 @@ those changelog sections (root first, then each product under its name) and
 refuses a tag if any section is missing. Open a release's notes with a brief
 upgrade summary and put migration steps ahead of the detailed list.
 
+A final release entry explains the complete net user-facing delta since the
+previous final release, excluding prereleases (`alpha`, `beta`, `rc`). Fold
+intervening prerelease changes under the final release heading, remove
+superseded prerelease headings, drop prerelease-only churn, and never write a
+promotion stub. See
+[`libtmux/.github` `WRITING.md`](https://github.com/libtmux/.github/blob/main/WRITING.md#changelog-and-release-notes).
+
 ## Commits and release tags
 
 Follow the `Scope(type[detail]):` commit format in
