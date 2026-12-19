@@ -14,7 +14,7 @@ dev = [
   "pytest>=9.0",
   "pytest-asyncio>=1.0",
   "pyyaml>=6.0",
-  "ruff>=0.17.6",
+  "ruff>=0.17.8",
   "ty==0.0.113",
 ]
 
@@ -29,6 +29,8 @@ exclude-newer = "3 days"
 
 [tool.uv.exclude-newer-package]
 ty = false
+# Adopt ruff releases immediately, bypassing the global cooldown.
+ruff = false
 
 [tool.pytest.ini_options]
 testpaths = ["."]
