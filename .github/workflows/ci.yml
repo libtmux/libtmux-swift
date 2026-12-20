@@ -368,7 +368,7 @@ jobs:
 
       - name: Download prebuilt tests
         if: needs.plan.outputs.build_once == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: prebuilt-tests-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}
@@ -484,7 +484,7 @@ jobs:
 
       - name: Download prebuilt tests
         if: needs.plan.outputs.build_once == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: prebuilt-tests-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}
