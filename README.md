@@ -849,9 +849,9 @@ body returns, throws, or the process is killed. Guide:
 
 ## Support and status
 
-The library works and its suite runs against every supported tmux release on
-every push, but the API has had no outside use and names are still moving.
-Expect to update code when you update the package.
+Pull requests and pushes to `master` test the oldest and newest supported
+tmux releases. Release tags and full CI runs test the entire compatibility
+matrix, including pinned tmux master.
 
 - **Unsettled API.** Any release may change it, and the changelog marks each
   break. Pin an exact version; see [Install](#install).
