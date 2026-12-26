@@ -48,7 +48,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/jpsim/Yams.git",
-            .upToNextMinor(from: "6.2.2")
+            .upToNextMinor(from: "6.4.1")
         ),
         // A build-time plugin: it renders the DocC catalogue in CI and is not
         // linked into anything that ships.
