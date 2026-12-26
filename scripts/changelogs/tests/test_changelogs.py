@@ -185,8 +185,8 @@ def test_notes_demote_only_real_headings(tree: Path) -> None:
     """A heading-shaped line inside a fence of a product's section stays as is."""
     edit(
         tree / WORKSPACE,
-        "### Changed\n",
-        "### Changed\n\n```md\n### not a heading\n```\n",
+        "## [0.1.1] - 2026-11-01\n\n### Changed\n",
+        "## [0.1.1] - 2026-11-01\n\n### Changed\n\n```md\n### not a heading\n```\n",
     )
 
     text = GATE["notes"](tree, "0.1.1")
