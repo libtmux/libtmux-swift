@@ -1,125 +1,56 @@
 name: docs
 
-# Publishes this port's documentation to libtmux.org: trunk as
-# /en/swift/latest/, and each release tag (bare, without a `v`) as its own
-# version, the default for a release, and a prerelease also as `next`.
-#
-# libtmux/docs builds and publishes the tree, through two reusable workflows
-# pinned to one commit: port-docs.yml decides which versions an event builds
-# and builds each from this repository's source, and reusable-deploy.yml
-# publishes them. Bump both pins together.
+# A trial of libtmux/docs' action: a push to the docs-action branch publishes to
+# the test site, dev.libtmux.org. Not for the default branch.
 
 on:
-  pull_request:
   push:
-    branches: [master]
-    tags: ['[0-9]*']
-  workflow_dispatch:
-    inputs:
-      source-ref:
-        description: Exact source ref to build
-        required: true
-        default: master
-      version:
-        description: URL version slug
-        required: true
-        default: latest
-      version-kind:
-        description: Version policy
-        required: true
-        type: choice
-        options: [trunk, tag, alias]
-        default: trunk
-      is-default:
-        description: Make this version canonical
-        required: true
-        type: boolean
-        default: false
-      resolves-to:
-        description: Immutable target for an alias
-        required: false
-        default: ''
-      publish:
-        description: Publish after the exact build passes
-        required: true
-        type: boolean
-        default: false
+    branches: [docs-action]
 
 permissions:
   contents: read
 
+concurrency:
+  group: docs-action
+  cancel-in-progress: true
+
 jobs:
-  # A pull request builds `latest` without publishing; this port has no
-  # preview role.
-  build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
-    with:
-      port: swift
-      source-ref: ${{ inputs.source-ref }}
-      version: ${{ inputs.version }}
-      version-kind: ${{ inputs.version-kind }}
-      is-default: ${{ inputs.is-default == true }}
-      resolves-to: ${{ inputs.resolves-to }}
-      publish: ${{ inputs.publish == true }}
-
-  # Mutable trunk deploys supersede older trunk builds, while immutable tag
-  # deploys queue via `queue: max` so no release version is ever dropped.
-  publish-trunk:
-    needs: build
-    if: needs.build.outputs.should-publish == 'true' && github.ref_type != 'tag'
-    concurrency:
-      group: docs-deploy-trunk-${{ github.repository }}
-      cancel-in-progress: true
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
-    with:
-      # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
-      # `port` is set, so this becomes en/swift/<version>.
-      path-prefix: swift/${{ matrix.version }}
-      artifact: docs-swift-${{ matrix.version }}
-      version-kind: ${{ matrix.kind }}
-      port: swift
-      version: ${{ matrix.version }}
-      label: ${{ matrix.version }}
-      is-default: ${{ matrix.isDefault }}
-      resolves-to: ${{ matrix.resolvesTo }}
-      environment: docs
-    secrets:
-      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
-      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
-      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: 3.7c
 
-  publish-tag:
-    needs: build
-    if: needs.build.outputs.should-publish == 'true' && github.ref_type == 'tag'
-    concurrency:
-      group: docs-deploy-tag-${{ github.repository }}
-      queue: max
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
-    with:
-      # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
-      # `port` is set, so this becomes en/swift/<version>.
-      path-prefix: swift/${{ matrix.version }}
-      artifact: docs-swift-${{ matrix.version }}
-      version-kind: ${{ matrix.kind }}
-      port: swift
-      version: ${{ matrix.version }}
-      label: ${{ matrix.version }}
-      is-default: ${{ matrix.isDefault }}
-      resolves-to: ${{ matrix.resolvesTo }}
-      environment: docs
-    secrets:
-      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
-      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
-      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        env:
+          MISE_SWIFT_GPG_VERIFY: 'true'
+        with:
+          version: 2026.9.17
+          cache: false
+      # The test site's role, in the account that production's role names.
+      - id: test-site
+        env:
+          PRODUCTION_ROLE: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
+        run: |
+          account=${PRODUCTION_ROLE%%:role/*}
+          echo "::add-mask::${account##*:}"
+          echo "role-arn=$account:role/libtmux-org-dev-swift-publisher" >> "$GITHUB_OUTPUT"
+      - uses: libtmux/docs@dd33b870d765a809e84bbdf9f475fbddd26af92e
+        with:
+          port: swift
+          prepare: |
+            swift build --force-resolved-versions --enable-all-traits --jobs 2 -Xswiftc -emit-symbol-graph \
+              -Xswiftc -emit-symbol-graph-dir -Xswiftc "$PWD/symbolgraph"
+          publish: true
+          site: https://dev.libtmux.org
+          role-arn: ${{ steps.test-site.outputs.role-arn }}
+          bucket: s3.dev.libtmux.org
