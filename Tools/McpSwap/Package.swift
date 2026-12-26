@@ -9,7 +9,7 @@ let package = Package(
         .executable(name: "mcp-swap", targets: ["McpSwap"])
     ],
     dependencies: [
-        .package(url: "https://github.com/mattt/swift-toml.git", exact: "2.0.0")
+        .package(url: "https://github.com/mattt/swift-toml.git", exact: "2.3.1")
     ],
     targets: [
         .target(name: "CMcpSwap"),

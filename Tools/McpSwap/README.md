@@ -224,8 +224,10 @@ malformed config therefore cannot leave an earlier client partly swapped.
 JSON, JSONC, and TOML inputs must be valid UTF-8. The complete document is parsed,
 including syntax outside the server entry. JSONC comments and trailing commas are
 accepted; comments, unrelated keys, Unicode, and existing layout remain in the
-document. TOML is validated as TOML 1.0 and edits retain unrelated tables,
-arrays-of-tables, values, and comments.
+document. TOML is validated as TOML 1.1, which also reads 1.0 documents, and
+edits retain unrelated tables, arrays-of-tables, values, and comments. The lines
+the tool writes use only TOML 1.0 syntax, so a client limited to 1.0 can read
+them.
 
 The mutation path then:
 
