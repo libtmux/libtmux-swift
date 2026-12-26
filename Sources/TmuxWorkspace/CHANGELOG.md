@@ -18,6 +18,19 @@ release tooling, are in the [`LibTmux` changelog](../../CHANGELOG.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The `YAMLWorkspaces` trait needs Yams 6.4.1 or a later 6.4 release, where it
+  took 6.2.2 or a later 6.2 release. A package that pins an older Yams beside
+  the trait has to raise that pin.
+
+### Fixed
+
+- `tmux-workspace convert` keeps every digit of a fractional number it writes
+  to YAML. It used to round to 15 digits.
+- A byte order mark that starts a string in a YAML workspace is kept rather
+  than dropped.
+
 ## [0.1.2-alpha.2] - 2026-12-06
 
 ## [0.1.2-alpha.1] - 2026-12-06
