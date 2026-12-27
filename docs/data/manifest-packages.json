@@ -1,0 +1,63 @@
+{
+  "repo": "libtmux/libtmux-swift",
+  "revision": "e28b31d25dd9f3efcb7536de7930414f29b36e10",
+  "distributions": [
+    {
+      "name": "libtmux-swift",
+      "version": "0.1.1",
+      "manifest": "Package.swift",
+      "repo": "libtmux/libtmux-swift",
+      "revision": "e28b31d25dd9f3efcb7536de7930414f29b36e10"
+    }
+  ],
+  "units": [
+    {
+      "unit": "executable product",
+      "name": "libtmux-mcp"
+    },
+    {
+      "unit": "executable product",
+      "name": "tmux-workspace"
+    },
+    {
+      "unit": "executable target",
+      "name": "libtmux-mcp"
+    },
+    {
+      "unit": "executable target",
+      "name": "TmuxWorkspaceCLI"
+    },
+    {
+      "unit": "product",
+      "name": "LibTmux"
+    },
+    {
+      "unit": "product",
+      "name": "LibTmuxMCP"
+    },
+    {
+      "unit": "product",
+      "name": "TmuxFixture"
+    },
+    {
+      "unit": "product",
+      "name": "TmuxWorkspace"
+    },
+    {
+      "unit": "target",
+      "name": "LibTmux"
+    },
+    {
+      "unit": "target",
+      "name": "LibTmuxMCP"
+    },
+    {
+      "unit": "target",
+      "name": "TmuxFixture"
+    },
+    {
+      "unit": "target",
+      "name": "TmuxWorkspace"
+    }
+  ]
+}

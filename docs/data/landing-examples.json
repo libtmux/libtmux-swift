@@ -1,0 +1,22 @@
+{
+  "mcp": {
+    "file": "Examples/Sources/ExampleCode/MCPEmbedding.swift",
+    "lang": "swift",
+    "from": "public func useEmbeddedTools(on server: Server)",
+    "to": "=}",
+    "ci": {
+      "workflow": ".github/workflows/ci.yml",
+      "command": "Scripts/swift-test --package-path Examples"
+    }
+  },
+  "workspace": {
+    "file": "Examples/Sources/ExampleCode/Workspaces.swift",
+    "lang": "swift",
+    "from": "public func describeAWorkspaceInSwift()",
+    "to": "=}",
+    "ci": {
+      "workflow": ".github/workflows/ci.yml",
+      "command": "Scripts/swift-test --package-path Examples"
+    }
+  }
+}

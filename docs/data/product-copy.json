@@ -1,0 +1,77 @@
+{
+  "workspace": {
+    "repo": "libtmux/libtmux-swift",
+    "revision": "e28b31d25dd9f3efcb7536de7930414f29b36e10",
+    "verbs": [
+      "load",
+      "freeze",
+      "convert"
+    ],
+    "formats": [
+      "YAML",
+      "JSON"
+    ],
+    "formatNote": "YAML needs a build with the YAMLWorkspaces trait.",
+    "checks": [
+      {
+        "path": "Sources/TmuxWorkspaceCLI/Commands.swift",
+        "find": [
+          {
+            "text": "struct Load: WorkspaceAction",
+            "line": 73
+          },
+          {
+            "text": "struct Freeze: WorkspaceAction",
+            "line": 109
+          },
+          {
+            "text": "struct Convert: WorkspaceAction",
+            "line": 157
+          }
+        ],
+        "absent": []
+      },
+      {
+        "path": "Sources/TmuxWorkspaceCLI/DocumentStore.swift",
+        "find": [
+          {
+            "text": "static let extensions = [\"yaml\", \"yml\", \"json\"]",
+            "line": 63
+          },
+          {
+            "text": "Build with the YAMLWorkspaces trait to read YAML.",
+            "line": 139
+          }
+        ],
+        "absent": []
+      }
+    ]
+  },
+  "mcp": {
+    "repo": "libtmux/libtmux-swift",
+    "revision": "e28b31d25dd9f3efcb7536de7930414f29b36e10",
+    "protocol": {
+      "name": "Model Context Protocol",
+      "href": "https://modelcontextprotocol.io/"
+    },
+    "checks": [
+      {
+        "path": "Sources/LibTmuxMCP/MCPProtocol.swift",
+        "find": [
+          {
+            "text": "JSON-RPC handling lives in the library target",
+            "line": 4
+          }
+        ],
+        "absent": []
+      },
+      {
+        "path": "Package.swift",
+        "find": [],
+        "absent": [
+          "modelcontextprotocol"
+        ]
+      }
+    ]
+  }
+}

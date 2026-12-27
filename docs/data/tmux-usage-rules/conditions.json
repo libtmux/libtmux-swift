@@ -1,0 +1,65 @@
+[
+  {
+    "port": "swift",
+    "symbol": "Server.newSession(named:startDirectory:windowName:width:height:)",
+    "command": "resize-window",
+    "scope": null,
+    "when": "the requested size differs from the created size",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Creation.swift",
+        "has": [
+          "guard requestedSize"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Creation.swift",
+        "has": [
+          "guard widthChanged || heightChanged"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.resize(_:width:height:)",
+    "command": "resize-pane",
+    "scope": null,
+    "when": "a width or height is given",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Mutations.swift",
+        "has": [
+          "guard arguments.count > 2 else { return }"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Mutations.swift:72",
+        "has": [
+          "expectSuccess("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.breakPane(_:from:named:)",
+    "command": "list-windows",
+    "scope": "server",
+    "when": "break-pane prints no window ID",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Creation.swift",
+        "has": [
+          "if reply.standardOutput.isEmpty, let reread { return try await reread() }"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "let rows = try await self.windowListingRows()"
+        ]
+      }
+    ]
+  }
+]
