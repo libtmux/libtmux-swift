@@ -15,7 +15,7 @@ tmux as [Model Context Protocol][MCP] tools you can embed:
 [`TmuxTools`][api-tmuxtools], [`MCPRequestHandler`][api-mcprequesthandler], and
 [`MCPService`][api-mcpservice], without the stdio executable.
 
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/swift/latest/mcp/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/swift/mcp/)
 [![Swift Package Index](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Flibtmux%2Flibtmux-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/libtmux/libtmux-swift)
 
 </div>
@@ -181,31 +181,31 @@ with the others.
 
 [MCP]: https://modelcontextprotocol.io
 [spi-mcp]: https://swiftpackageindex.com/libtmux/libtmux-swift/documentation/libtmuxmcp
-[api-mcprequesthandler]: https://libtmux.org/en/swift/latest/mcp/reference/mcprequesthandler/
-[api-mcpservice]: https://libtmux.org/en/swift/latest/mcp/reference/mcpservice/
-[api-server]: https://libtmux.org/en/swift/latest/reference/server/
-[api-tmuxtools]: https://libtmux.org/en/swift/latest/mcp/reference/tmuxtools/
-[api-toolauthority]: https://libtmux.org/en/swift/latest/mcp/reference/toolauthority/
-[api-toolcall]: https://libtmux.org/en/swift/latest/mcp/reference/toolcall/
-[mod-libtmuxmcp]: https://libtmux.org/en/swift/latest/mcp/reference/
+[api-mcprequesthandler]: https://libtmux.org/swift/mcp/reference/mcprequesthandler/
+[api-mcpservice]: https://libtmux.org/swift/mcp/reference/mcpservice/
+[api-server]: https://libtmux.org/swift/reference/server/
+[api-tmuxtools]: https://libtmux.org/swift/mcp/reference/tmuxtools/
+[api-toolauthority]: https://libtmux.org/swift/mcp/reference/toolauthority/
+[api-toolcall]: https://libtmux.org/swift/mcp/reference/toolcall/
+[mod-libtmuxmcp]: https://libtmux.org/swift/mcp/reference/
 [r-docs-mcp-contract-md-pane-input]: ../../docs/mcp-contract.md#pane-input
 [r-libtmux-mcp]: ../libtmux-mcp
 [r-readme-md-toolset-the-tools-a-client-is-offered]: ../../README.md#toolset-the-tools-a-client-is-offered
-[ref-capabilities]: https://libtmux.org/en/swift/latest/mcp/resources/capabilities/
-[ref-mcp-examples]: https://libtmux.org/en/swift/latest/mcp/examples/
-[ref-mcp-reference]: https://libtmux.org/en/swift/latest/mcp/reference/
-[ref-mcp-tools]: https://libtmux.org/en/swift/latest/mcp/tools/
-[ref-mcp-topics]: https://libtmux.org/en/swift/latest/mcp/topics/
-[ref-mcp]: https://libtmux.org/en/swift/latest/mcp/
-[`capture_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/capture_pane/
-[`capture_since`]: https://libtmux.org/en/swift/latest/mcp/tools/capture_since/
-[`create_window`]: https://libtmux.org/en/swift/latest/mcp/tools/create_window/
-[`get_tmux_variables`]: https://libtmux.org/en/swift/latest/mcp/tools/get_tmux_variables/
-[`list_sessions`]: https://libtmux.org/en/swift/latest/mcp/tools/list_sessions/
-[`paste_text`]: https://libtmux.org/en/swift/latest/mcp/tools/paste_text/
-[`run_shell_command`]: https://libtmux.org/en/swift/latest/mcp/tools/run_shell_command/
-[`search_panes`]: https://libtmux.org/en/swift/latest/mcp/tools/search_panes/
-[`select_layout`]: https://libtmux.org/en/swift/latest/mcp/tools/select_layout/
-[`send_keys_batch`]: https://libtmux.org/en/swift/latest/mcp/tools/send_keys_batch/
-[`send_keys`]: https://libtmux.org/en/swift/latest/mcp/tools/send_keys/
-[`snapshot_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/snapshot_pane/
+[ref-capabilities]: https://libtmux.org/swift/mcp/resources/capabilities/
+[ref-mcp-examples]: https://libtmux.org/swift/mcp/examples/
+[ref-mcp-reference]: https://libtmux.org/swift/mcp/reference/
+[ref-mcp-tools]: https://libtmux.org/swift/mcp/tools/
+[ref-mcp-topics]: https://libtmux.org/swift/mcp/topics/
+[ref-mcp]: https://libtmux.org/swift/mcp/
+[`capture_pane`]: https://libtmux.org/swift/mcp/tools/capture_pane/
+[`capture_since`]: https://libtmux.org/swift/mcp/tools/capture_since/
+[`create_window`]: https://libtmux.org/swift/mcp/tools/create_window/
+[`get_tmux_variables`]: https://libtmux.org/swift/mcp/tools/get_tmux_variables/
+[`list_sessions`]: https://libtmux.org/swift/mcp/tools/list_sessions/
+[`paste_text`]: https://libtmux.org/swift/mcp/tools/paste_text/
+[`run_shell_command`]: https://libtmux.org/swift/mcp/tools/run_shell_command/
+[`search_panes`]: https://libtmux.org/swift/mcp/tools/search_panes/
+[`select_layout`]: https://libtmux.org/swift/mcp/tools/select_layout/
+[`send_keys_batch`]: https://libtmux.org/swift/mcp/tools/send_keys_batch/
+[`send_keys`]: https://libtmux.org/swift/mcp/tools/send_keys/
+[`snapshot_pane`]: https://libtmux.org/swift/mcp/tools/snapshot_pane/

@@ -13,7 +13,7 @@
 
 The library. Servers, sessions, windows, panes, and clients as plain values.
 
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/swift/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/swift/)
 [![Swift Package Index](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Flibtmux%2Flibtmux-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/libtmux/libtmux-swift)
 
 </div>
@@ -235,53 +235,53 @@ $ swift package --disable-sandbox preview-documentation --target LibTmux
 [spi-libtmux]: https://swiftpackageindex.com/libtmux/libtmux-swift/documentation/libtmux
 [spi-mcp]: https://swiftpackageindex.com/libtmux/libtmux-swift/documentation/libtmuxmcp
 [spi-workspace]: https://swiftpackageindex.com/libtmux/libtmux-swift/documentation/tmuxworkspace
-[api-client]: https://libtmux.org/en/swift/latest/reference/client/
-[api-filterexpr]: https://libtmux.org/en/swift/latest/reference/filterexpr/
-[api-pane-currentcommand]: https://libtmux.org/en/swift/latest/reference/pane-currentcommand/
-[api-pane-currentpath]: https://libtmux.org/en/swift/latest/reference/pane-currentpath/
-[api-pane-isdead]: https://libtmux.org/en/swift/latest/reference/pane-isdead/
-[api-pane-issynchronized]: https://libtmux.org/en/swift/latest/reference/pane-issynchronized/
-[api-pane-modecount]: https://libtmux.org/en/swift/latest/reference/pane-modecount/
-[api-pane]: https://libtmux.org/en/swift/latest/reference/pane/
-[api-server-panes]: <https://libtmux.org/en/swift/latest/reference/server-panes()/>
-[api-server-sessions]: <https://libtmux.org/en/swift/latest/reference/server-sessions()/>
-[api-server-version]: <https://libtmux.org/en/swift/latest/reference/server-version()/>
-[api-server-windows]: <https://libtmux.org/en/swift/latest/reference/server-windows()/>
-[api-server]: https://libtmux.org/en/swift/latest/reference/server/
-[api-session]: https://libtmux.org/en/swift/latest/reference/session/
-[api-snapshot]: https://libtmux.org/en/swift/latest/reference/snapshot/
-[api-tmuxtools]: https://libtmux.org/en/swift/latest/mcp/reference/tmuxtools/
-[api-tmuxversion]: https://libtmux.org/en/swift/latest/reference/tmuxversion/
-[api-toolauthority]: https://libtmux.org/en/swift/latest/mcp/reference/toolauthority/
-[api-window]: https://libtmux.org/en/swift/latest/reference/window/
-[api-workspace]: https://libtmux.org/en/swift/latest/workspace/reference/workspace/
-[api-workspacebuilder]: https://libtmux.org/en/swift/latest/workspace/reference/workspacebuilder/
+[api-client]: https://libtmux.org/swift/reference/client/
+[api-filterexpr]: https://libtmux.org/swift/reference/filterexpr/
+[api-pane-currentcommand]: https://libtmux.org/swift/reference/pane-currentcommand/
+[api-pane-currentpath]: https://libtmux.org/swift/reference/pane-currentpath/
+[api-pane-isdead]: https://libtmux.org/swift/reference/pane-isdead/
+[api-pane-issynchronized]: https://libtmux.org/swift/reference/pane-issynchronized/
+[api-pane-modecount]: https://libtmux.org/swift/reference/pane-modecount/
+[api-pane]: https://libtmux.org/swift/reference/pane/
+[api-server-panes]: <https://libtmux.org/swift/reference/server-panes()/>
+[api-server-sessions]: <https://libtmux.org/swift/reference/server-sessions()/>
+[api-server-version]: <https://libtmux.org/swift/reference/server-version()/>
+[api-server-windows]: <https://libtmux.org/swift/reference/server-windows()/>
+[api-server]: https://libtmux.org/swift/reference/server/
+[api-session]: https://libtmux.org/swift/reference/session/
+[api-snapshot]: https://libtmux.org/swift/reference/snapshot/
+[api-tmuxtools]: https://libtmux.org/swift/mcp/reference/tmuxtools/
+[api-tmuxversion]: https://libtmux.org/swift/reference/tmuxversion/
+[api-toolauthority]: https://libtmux.org/swift/mcp/reference/toolauthority/
+[api-window]: https://libtmux.org/swift/reference/window/
+[api-workspace]: https://libtmux.org/swift/workspace/reference/workspace/
+[api-workspacebuilder]: https://libtmux.org/swift/workspace/reference/workspacebuilder/
 [dir-libtmux-mcp]: https://github.com/libtmux/libtmux-swift/tree/master/Sources/libtmux-mcp
 [dir-libtmux]: https://github.com/libtmux/libtmux-swift/tree/master/Sources/LibTmux
 [dir-libtmuxmcp]: https://github.com/libtmux/libtmux-swift/tree/master/Sources/LibTmuxMCP
 [dir-tmux-workspace]: https://github.com/libtmux/libtmux-swift/tree/master/Sources/TmuxWorkspaceCLI
 [dir-tmuxfixture]: https://github.com/libtmux/libtmux-swift/tree/master/Tests/TmuxFixture
 [dir-tmuxworkspace]: https://github.com/libtmux/libtmux-swift/tree/master/Sources/TmuxWorkspace
-[mod-libtmux-mcp]: https://libtmux.org/en/swift/latest/mcp/
-[mod-libtmux]: https://libtmux.org/en/swift/latest/reference/
+[mod-libtmux-mcp]: https://libtmux.org/swift/mcp/
+[mod-libtmux]: https://libtmux.org/swift/reference/
 [r-libtmux-docc]: LibTmux.docc
 [r-readme-md-testing-your-own-code]: ../../README.md#testing-your-own-code
 [r-readme-md-tmux-as-mcp-tools]: ../../README.md#tmux-as-mcp-tools
 [r-readme-md-workspaces-from-a-file-or-from-swift]: ../../README.md#workspaces-from-a-file-or-from-swift
 [r-readme-md]: ../../README.md
-[ref-cli-load]: https://libtmux.org/en/swift/latest/workspace/cli/load/
-[ref-cli]: https://libtmux.org/en/swift/latest/workspace/cli/
-[ref-concept-transports]: https://libtmux.org/en/swift/latest/concepts/transports/
-[ref-concepts]: https://libtmux.org/en/swift/latest/concepts/
-[ref-guide-testing]: https://libtmux.org/en/swift/latest/guides/testing-with-libtmux/
-[ref-guides]: https://libtmux.org/en/swift/latest/guides/
-[ref-libtmux-reference]: https://libtmux.org/en/swift/latest/reference/
-[ref-mcp-guide]: https://libtmux.org/en/swift/latest/mcp/guides/
-[ref-mcp-reference]: https://libtmux.org/en/swift/latest/mcp/reference/
-[ref-mcp-tools]: https://libtmux.org/en/swift/latest/mcp/tools/
-[ref-mcp]: https://libtmux.org/en/swift/latest/mcp/
-[ref-topics]: https://libtmux.org/en/swift/latest/topics/
-[ref-ws-config]: https://libtmux.org/en/swift/latest/workspace/configuration/
-[ref-ws-reference]: https://libtmux.org/en/swift/latest/workspace/reference/
-[`create_window`]: https://libtmux.org/en/swift/latest/mcp/tools/create_window/
-[`list_sessions`]: https://libtmux.org/en/swift/latest/mcp/tools/list_sessions/
+[ref-cli-load]: https://libtmux.org/swift/workspace/cli/load/
+[ref-cli]: https://libtmux.org/swift/workspace/cli/
+[ref-concept-transports]: https://libtmux.org/swift/concepts/transports/
+[ref-concepts]: https://libtmux.org/swift/concepts/
+[ref-guide-testing]: https://libtmux.org/swift/guides/testing-with-libtmux/
+[ref-guides]: https://libtmux.org/swift/guides/
+[ref-libtmux-reference]: https://libtmux.org/swift/reference/
+[ref-mcp-guide]: https://libtmux.org/swift/mcp/guides/
+[ref-mcp-reference]: https://libtmux.org/swift/mcp/reference/
+[ref-mcp-tools]: https://libtmux.org/swift/mcp/tools/
+[ref-mcp]: https://libtmux.org/swift/mcp/
+[ref-topics]: https://libtmux.org/swift/topics/
+[ref-ws-config]: https://libtmux.org/swift/workspace/configuration/
+[ref-ws-reference]: https://libtmux.org/swift/workspace/reference/
+[`create_window`]: https://libtmux.org/swift/mcp/tools/create_window/
+[`list_sessions`]: https://libtmux.org/swift/mcp/tools/list_sessions/

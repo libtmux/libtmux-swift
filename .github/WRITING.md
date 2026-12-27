@@ -29,7 +29,7 @@ with these Swift-specific rules and gates:
 
 - **Header and stability callout.** Open `README.md` with the logo block,
   centred title, and badge row (CI, Swift Package Index release and Swift
-  versions, [libtmux.org](https://libtmux.org/en/swift/), license), followed by
+  versions, [libtmux.org](https://libtmux.org/swift/), license), followed by
   a concise summary and the plain CommonMark `0.1.N` blockquote (`> Releases are
   numbered ...`), never GitHub-only `> [!WARNING]` or `> [!NOTE]` markers.
 - **Order and API-linked headings.** Put `## Install` and `## Quick start`

@@ -14,7 +14,7 @@
 Load, list, search, convert, import, edit, and capture tmux workspaces from a
 shell.
 
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/swift/latest/workspace/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/swift/workspace/)
 [![Swift Package Index](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Flibtmux%2Flibtmux-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/libtmux/libtmux-swift)
 
 </div>
@@ -466,7 +466,7 @@ $ uv run scripts/check_workspace/check_workspace_terminal.py \
 
 [tmuxp]: https://tmuxp.git-pull.com/
 [Yams]: https://github.com/jpsim/Yams
-[mod-tmuxworkspace]: https://libtmux.org/en/swift/latest/workspace/reference/
+[mod-tmuxworkspace]: https://libtmux.org/swift/workspace/reference/
 [r-docs-workspace-cli-md-convert]: ../../docs/workspace-cli.md#convert
 [r-docs-workspace-cli-md-error-codes]: ../../docs/workspace-cli.md#error-codes
 [r-docs-workspace-cli-md-freeze]: ../../docs/workspace-cli.md#freeze
@@ -478,28 +478,28 @@ $ uv run scripts/check_workspace/check_workspace_terminal.py \
 [r-docs-workspace-cli-md-search]: ../../docs/workspace-cli.md#search
 [r-docs-workspace-cli-md-shell]: ../../docs/workspace-cli.md#shell
 [r-docs-workspace-cli-md]: ../../docs/workspace-cli.md
-[ref-capabilities]: https://libtmux.org/en/swift/latest/mcp/resources/capabilities/
-[ref-cli-completion]: https://libtmux.org/en/swift/latest/workspace/cli/completion/
-[ref-cli-convert]: https://libtmux.org/en/swift/latest/workspace/cli/convert/
-[ref-cli-debug-info]: https://libtmux.org/en/swift/latest/workspace/cli/debug-info/
-[ref-cli-edit]: https://libtmux.org/en/swift/latest/workspace/cli/edit/
-[ref-cli-exit]: https://libtmux.org/en/swift/latest/workspace/reference/exit-codes/
-[ref-cli-freeze]: https://libtmux.org/en/swift/latest/workspace/cli/freeze/
-[ref-cli-import-teamocil]: https://libtmux.org/en/swift/latest/workspace/cli/import-teamocil/
-[ref-cli-import-tmuxinator]: https://libtmux.org/en/swift/latest/workspace/cli/import-tmuxinator/
-[ref-cli-import]: https://libtmux.org/en/swift/latest/workspace/cli/import/
-[ref-cli-load]: https://libtmux.org/en/swift/latest/workspace/cli/load/
-[ref-cli-ls]: https://libtmux.org/en/swift/latest/workspace/cli/ls/
-[ref-cli-output]: https://libtmux.org/en/swift/latest/workspace/reference/output/
-[ref-cli-search]: https://libtmux.org/en/swift/latest/workspace/cli/search/
-[ref-cli-shell]: https://libtmux.org/en/swift/latest/workspace/cli/shell/
-[ref-cli]: https://libtmux.org/en/swift/latest/workspace/cli/
-[ref-mcp]: https://libtmux.org/en/swift/latest/mcp/
-[ref-ws-config]: https://libtmux.org/en/swift/latest/workspace/configuration/
-[ref-ws-inspect-mcp]: https://libtmux.org/en/swift/latest/workspace/guides/inspect-with-mcp/
-[ref-ws-install]: https://libtmux.org/en/swift/latest/workspace/guides/installation/
-[`capture_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/capture_pane/
-[`list_panes`]: https://libtmux.org/en/swift/latest/mcp/tools/list_panes/
-[`list_sessions`]: https://libtmux.org/en/swift/latest/mcp/tools/list_sessions/
-[`list_windows`]: https://libtmux.org/en/swift/latest/mcp/tools/list_windows/
-[`wait_for_text`]: https://libtmux.org/en/swift/latest/mcp/tools/wait_for_text/
+[ref-capabilities]: https://libtmux.org/swift/mcp/resources/capabilities/
+[ref-cli-completion]: https://libtmux.org/swift/workspace/cli/completion/
+[ref-cli-convert]: https://libtmux.org/swift/workspace/cli/convert/
+[ref-cli-debug-info]: https://libtmux.org/swift/workspace/cli/debug-info/
+[ref-cli-edit]: https://libtmux.org/swift/workspace/cli/edit/
+[ref-cli-exit]: https://libtmux.org/swift/workspace/reference/exit-codes/
+[ref-cli-freeze]: https://libtmux.org/swift/workspace/cli/freeze/
+[ref-cli-import-teamocil]: https://libtmux.org/swift/workspace/cli/import-teamocil/
+[ref-cli-import-tmuxinator]: https://libtmux.org/swift/workspace/cli/import-tmuxinator/
+[ref-cli-import]: https://libtmux.org/swift/workspace/cli/import/
+[ref-cli-load]: https://libtmux.org/swift/workspace/cli/load/
+[ref-cli-ls]: https://libtmux.org/swift/workspace/cli/ls/
+[ref-cli-output]: https://libtmux.org/swift/workspace/reference/output/
+[ref-cli-search]: https://libtmux.org/swift/workspace/cli/search/
+[ref-cli-shell]: https://libtmux.org/swift/workspace/cli/shell/
+[ref-cli]: https://libtmux.org/swift/workspace/cli/
+[ref-mcp]: https://libtmux.org/swift/mcp/
+[ref-ws-config]: https://libtmux.org/swift/workspace/configuration/
+[ref-ws-inspect-mcp]: https://libtmux.org/swift/workspace/guides/inspect-with-mcp/
+[ref-ws-install]: https://libtmux.org/swift/workspace/guides/installation/
+[`capture_pane`]: https://libtmux.org/swift/mcp/tools/capture_pane/
+[`list_panes`]: https://libtmux.org/swift/mcp/tools/list_panes/
+[`list_sessions`]: https://libtmux.org/swift/mcp/tools/list_sessions/
+[`list_windows`]: https://libtmux.org/swift/mcp/tools/list_windows/
+[`wait_for_text`]: https://libtmux.org/swift/mcp/tools/wait_for_text/

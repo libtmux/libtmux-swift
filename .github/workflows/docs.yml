@@ -1,13 +1,12 @@
 name: docs
 
-# Publishes this port's documentation to libtmux.org: trunk as
-# /en/swift/latest/, and each release tag (bare, without a `v`) as its own
-# version, the default for a release, and a prerelease also as `next`.
+# Publishes this port's documentation to https://libtmux.org/swift/, which
+# describes master. A release tag (bare, without a `v`) builds the same pages from master
+# again, so their install commands name the new release.
 #
 # libtmux/docs builds and publishes the tree, through two reusable workflows
-# pinned to one commit: port-docs.yml decides which versions an event builds
-# and builds each from this repository's source, and reusable-deploy.yml
-# publishes them. Bump both pins together.
+# pinned to one commit: port-docs.yml builds it from this repository's source,
+# and reusable-deploy.yml publishes it. Bump both pins together.
 
 on:
   pull_request:
@@ -20,25 +19,6 @@ on:
         description: Exact source ref to build
         required: true
         default: master
-      version:
-        description: URL version slug
-        required: true
-        default: latest
-      version-kind:
-        description: Version policy
-        required: true
-        type: choice
-        options: [trunk, tag, alias]
-        default: trunk
-      is-default:
-        description: Make this version canonical
-        required: true
-        type: boolean
-        default: false
-      resolves-to:
-        description: Immutable target for an alias
-        required: false
-        default: ''
       publish:
         description: Publish after the exact build passes
         required: true
@@ -49,17 +29,13 @@ permissions:
   contents: read
 
 jobs:
-  # A pull request builds `latest` without publishing; this port has no
+  # A pull request builds the pages without publishing them; this port has no
   # preview role.
   build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
+    uses: libtmux/docs/.github/workflows/port-docs.yml@1010a994972b4cfe39be5ca33076357ed38e6ed7
     with:
       port: swift
       source-ref: ${{ inputs.source-ref }}
-      version: ${{ inputs.version }}
-      version-kind: ${{ inputs.version-kind }}
-      is-default: ${{ inputs.is-default == true }}
-      resolves-to: ${{ inputs.resolves-to }}
       publish: ${{ inputs.publish == true }}
 
   # Mutable trunk deploys supersede older trunk builds, while immutable tag
@@ -76,23 +52,17 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1010a994972b4cfe39be5ca33076357ed38e6ed7
     with:
-      # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
-      # `port` is set, so this becomes en/swift/<version>.
-      path-prefix: swift/${{ matrix.version }}
+      path-prefix: ${{ matrix.tree }}
       artifact: docs-swift-${{ matrix.version }}
       version-kind: ${{ matrix.kind }}
       port: swift
       version: ${{ matrix.version }}
-      label: ${{ matrix.version }}
-      is-default: ${{ matrix.isDefault }}
-      resolves-to: ${{ matrix.resolvesTo }}
       environment: docs
     secrets:
       role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
       bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
-      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
 
   publish-tag:
     needs: build
@@ -106,20 +76,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@a96881d4b82d9fd24ebb8c6131504ef87784903a
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@1010a994972b4cfe39be5ca33076357ed38e6ed7
     with:
-      # Unprefixed by locale: reusable-deploy prepends <locale>/ itself when
-      # `port` is set, so this becomes en/swift/<version>.
-      path-prefix: swift/${{ matrix.version }}
+      path-prefix: ${{ matrix.tree }}
       artifact: docs-swift-${{ matrix.version }}
       version-kind: ${{ matrix.kind }}
       port: swift
       version: ${{ matrix.version }}
-      label: ${{ matrix.version }}
-      is-default: ${{ matrix.isDefault }}
-      resolves-to: ${{ matrix.resolvesTo }}
       environment: docs
     secrets:
       role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
       bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
-      distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}

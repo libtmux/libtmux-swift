@@ -6,6 +6,6 @@ authors:
   orcid: "https://orcid.org/0000-0002-2568-415X"
 title: "libtmux-swift"
 type: software
-url: "https://libtmux.org/en/swift/"
+url: "https://libtmux.org/swift/"
 repository-code: "https://github.com/libtmux/libtmux-swift"
 license: MIT

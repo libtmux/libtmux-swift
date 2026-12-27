@@ -34,7 +34,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-SITE = "https://libtmux.org/en/swift/latest/"
+SITE = "https://libtmux.org/swift/"
 TREE = re.compile(
     r"^https://github\.com/libtmux/libtmux-swift/(?:tree|blob)/master/(.+)$"
 )
