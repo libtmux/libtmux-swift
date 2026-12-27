@@ -3,7 +3,7 @@
 The detail behind the [`libtmux-mcp`](../Sources/libtmux-mcp/README.md) and
 [`LibTmuxMCP`](../Sources/LibTmuxMCP/README.md) READMEs: what each guard checks,
 and what a response is bounded by. Each tool's own contract is on its page at
-[libtmux.org](https://libtmux.org/en/swift/latest/mcp/tools/).
+[libtmux.org](https://libtmux.org/swift/mcp/tools/).
 
 **Contents** — [Default launch and teardown](#default-launch-and-teardown) ·
 [Pane modes](#pane-modes) · [Pane input](#pane-input) ·
@@ -223,29 +223,29 @@ The removed prompts remain useful as typed-tool workflows:
 | `build_workspace` | Compose `create_session`, `create_window`, `split_window`, layout, title, selection, and execution calls. |
 | `find_my_pane` | Call `get_server_info`, then use the `isCaller` marker from `list_panes` before changing topology. |
 
-[ref-mcp-capabilities]: https://libtmux.org/en/swift/latest/mcp/resources/capabilities/
-[`capture_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/capture_pane/
-[`capture_since`]: https://libtmux.org/en/swift/latest/mcp/tools/capture_since/
-[`create_session`]: https://libtmux.org/en/swift/latest/mcp/tools/create_session/
-[`create_window`]: https://libtmux.org/en/swift/latest/mcp/tools/create_window/
-[`get_pane_info`]: https://libtmux.org/en/swift/latest/mcp/tools/get_pane_info/
-[`get_server_info`]: https://libtmux.org/en/swift/latest/mcp/tools/get_server_info/
-[`get_tmux_variables`]: https://libtmux.org/en/swift/latest/mcp/tools/get_tmux_variables/
-[`list_panes`]: https://libtmux.org/en/swift/latest/mcp/tools/list_panes/
-[`list_sessions`]: https://libtmux.org/en/swift/latest/mcp/tools/list_sessions/
-[`list_windows`]: https://libtmux.org/en/swift/latest/mcp/tools/list_windows/
-[`paste_text`]: https://libtmux.org/en/swift/latest/mcp/tools/paste_text/
-[`rename_session`]: https://libtmux.org/en/swift/latest/mcp/tools/rename_session/
-[`run_shell_command`]: https://libtmux.org/en/swift/latest/mcp/tools/run_shell_command/
-[`search_panes`]: https://libtmux.org/en/swift/latest/mcp/tools/search_panes/
-[`select_layout`]: https://libtmux.org/en/swift/latest/mcp/tools/select_layout/
-[`select_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/select_pane/
-[`send_keys`]: https://libtmux.org/en/swift/latest/mcp/tools/send_keys/
-[`set_history_limit`]: https://libtmux.org/en/swift/latest/mcp/tools/set_history_limit/
-[`set_mouse_enabled`]: https://libtmux.org/en/swift/latest/mcp/tools/set_mouse_enabled/
-[`set_pane_title`]: https://libtmux.org/en/swift/latest/mcp/tools/set_pane_title/
-[`set_synchronize_panes`]: https://libtmux.org/en/swift/latest/mcp/tools/set_synchronize_panes/
-[`show_option`]: https://libtmux.org/en/swift/latest/mcp/tools/show_option/
-[`snapshot_pane`]: https://libtmux.org/en/swift/latest/mcp/tools/snapshot_pane/
-[`split_window`]: https://libtmux.org/en/swift/latest/mcp/tools/split_window/
-[`wait_for_text`]: https://libtmux.org/en/swift/latest/mcp/tools/wait_for_text/
+[ref-mcp-capabilities]: https://libtmux.org/swift/mcp/resources/capabilities/
+[`capture_pane`]: https://libtmux.org/swift/mcp/tools/capture_pane/
+[`capture_since`]: https://libtmux.org/swift/mcp/tools/capture_since/
+[`create_session`]: https://libtmux.org/swift/mcp/tools/create_session/
+[`create_window`]: https://libtmux.org/swift/mcp/tools/create_window/
+[`get_pane_info`]: https://libtmux.org/swift/mcp/tools/get_pane_info/
+[`get_server_info`]: https://libtmux.org/swift/mcp/tools/get_server_info/
+[`get_tmux_variables`]: https://libtmux.org/swift/mcp/tools/get_tmux_variables/
+[`list_panes`]: https://libtmux.org/swift/mcp/tools/list_panes/
+[`list_sessions`]: https://libtmux.org/swift/mcp/tools/list_sessions/
+[`list_windows`]: https://libtmux.org/swift/mcp/tools/list_windows/
+[`paste_text`]: https://libtmux.org/swift/mcp/tools/paste_text/
+[`rename_session`]: https://libtmux.org/swift/mcp/tools/rename_session/
+[`run_shell_command`]: https://libtmux.org/swift/mcp/tools/run_shell_command/
+[`search_panes`]: https://libtmux.org/swift/mcp/tools/search_panes/
+[`select_layout`]: https://libtmux.org/swift/mcp/tools/select_layout/
+[`select_pane`]: https://libtmux.org/swift/mcp/tools/select_pane/
+[`send_keys`]: https://libtmux.org/swift/mcp/tools/send_keys/
+[`set_history_limit`]: https://libtmux.org/swift/mcp/tools/set_history_limit/
+[`set_mouse_enabled`]: https://libtmux.org/swift/mcp/tools/set_mouse_enabled/
+[`set_pane_title`]: https://libtmux.org/swift/mcp/tools/set_pane_title/
+[`set_synchronize_panes`]: https://libtmux.org/swift/mcp/tools/set_synchronize_panes/
+[`show_option`]: https://libtmux.org/swift/mcp/tools/show_option/
+[`snapshot_pane`]: https://libtmux.org/swift/mcp/tools/snapshot_pane/
+[`split_window`]: https://libtmux.org/swift/mcp/tools/split_window/
+[`wait_for_text`]: https://libtmux.org/swift/mcp/tools/wait_for_text/

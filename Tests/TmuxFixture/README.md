@@ -73,11 +73,11 @@ before the process starts, and
   check cleanup failures
 - [`Server`][api-server] is the type the body receives
 
-[api-namedsocketsavailable]: https://libtmux.org/en/swift/latest/reference/namedsocketsavailable/
-[api-server-sessions]: <https://libtmux.org/en/swift/latest/reference/server-sessions()/>
-[api-server]: https://libtmux.org/en/swift/latest/reference/server/
-[api-tmuxexecutablepath]: <https://libtmux.org/en/swift/latest/reference/tmuxexecutablepath()/>
-[api-withnamedtmuxserver]: <https://libtmux.org/en/swift/latest/reference/withnamedtmuxserver(_-)/>
-[api-withtmuxserver]: <https://libtmux.org/en/swift/latest/reference/withtmuxserver(socketfilename-_-)/>
-[mod-tmuxfixture]: https://libtmux.org/en/swift/latest/guides/testing-with-libtmux/
-[ref-guide-testing]: https://libtmux.org/en/swift/latest/guides/testing-with-libtmux/
+[api-namedsocketsavailable]: https://libtmux.org/swift/reference/namedsocketsavailable/
+[api-server-sessions]: <https://libtmux.org/swift/reference/server-sessions()/>
+[api-server]: https://libtmux.org/swift/reference/server/
+[api-tmuxexecutablepath]: <https://libtmux.org/swift/reference/tmuxexecutablepath()/>
+[api-withnamedtmuxserver]: <https://libtmux.org/swift/reference/withnamedtmuxserver(_-)/>
+[api-withtmuxserver]: <https://libtmux.org/swift/reference/withtmuxserver(socketfilename-_-)/>
+[mod-tmuxfixture]: https://libtmux.org/swift/guides/testing-with-libtmux/
+[ref-guide-testing]: https://libtmux.org/swift/guides/testing-with-libtmux/

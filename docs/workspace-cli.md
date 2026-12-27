@@ -2,7 +2,7 @@
 
 The full contract of each `tmux-workspace` command. The
 [README](../Sources/TmuxWorkspaceCLI/README.md) shows each command at first
-use, and the [command manual](https://libtmux.org/en/swift/latest/workspace/cli/)
+use, and the [command manual](https://libtmux.org/swift/workspace/cli/)
 on libtmux.org has one page per command; this file holds the detail a caller
 acts on when a command does something unexpected.
 

@@ -19,7 +19,7 @@ import Testing
 /// delays the cases that wait on a deadline of their own.
 @Suite("MCP documentation", .timeLimit(.minutes(1)))
 struct ReadmeDocumentationTests {
-    private static let toolPages = "https://libtmux.org/en/swift/latest/mcp/tools/"
+    private static let toolPages = "https://libtmux.org/swift/mcp/tools/"
 
     @Test("every tool name the Markdown links points at that tool's own page")
     func toolLinksPointAtTheirPages() async throws {

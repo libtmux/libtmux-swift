@@ -14,7 +14,7 @@
 Builds a whole tmux session from a [tmuxp][] workspace — written in Swift, read
 from JSON, or read from YAML.
 
-[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/en/swift/latest/workspace/)
+[![libtmux.org](https://img.shields.io/badge/docs-libtmux.org-0b7285)](https://libtmux.org/swift/workspace/)
 [![Swift Package Index](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Flibtmux%2Flibtmux-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/libtmux/libtmux-swift)
 
 </div>
@@ -170,21 +170,21 @@ creates goes through [`WorkspaceBuilder`][api-workspacebuilder]. Its
 [Yams]: https://github.com/jpsim/Yams
 [cli-readme]: ../TmuxWorkspaceCLI/README.md
 [spi-workspace]: https://swiftpackageindex.com/libtmux/libtmux-swift/documentation/tmuxworkspace
-[api-paneplan]: https://libtmux.org/en/swift/latest/workspace/reference/paneplan/
-[api-server-validatelayouts]: <https://libtmux.org/en/swift/latest/reference/server-validatelayouts(_-)/>
-[api-server]: https://libtmux.org/en/swift/latest/reference/server/
-[api-windowplan]: https://libtmux.org/en/swift/latest/workspace/reference/windowplan/
-[api-workspace-decode-json]: <https://libtmux.org/en/swift/latest/workspace/reference/workspace-decode(json-)/>
-[api-workspace-decode-yaml]: <https://libtmux.org/en/swift/latest/workspace/reference/workspace-decode(yaml-)/>
-[api-workspace]: https://libtmux.org/en/swift/latest/workspace/reference/workspace/
-[api-workspacebuilder-build-on]: <https://libtmux.org/en/swift/latest/workspace/reference/workspacebuilder-build(_-on-)/>
-[api-workspacebuilder]: https://libtmux.org/en/swift/latest/workspace/reference/workspacebuilder/
-[api-workspacebuildererror]: https://libtmux.org/en/swift/latest/workspace/reference/workspacebuildererror/
-[mod-tmux-workspace]: https://libtmux.org/en/swift/latest/workspace/cli/
-[mod-tmuxworkspace]: https://libtmux.org/en/swift/latest/workspace/reference/
+[api-paneplan]: https://libtmux.org/swift/workspace/reference/paneplan/
+[api-server-validatelayouts]: <https://libtmux.org/swift/reference/server-validatelayouts(_-)/>
+[api-server]: https://libtmux.org/swift/reference/server/
+[api-windowplan]: https://libtmux.org/swift/workspace/reference/windowplan/
+[api-workspace-decode-json]: <https://libtmux.org/swift/workspace/reference/workspace-decode(json-)/>
+[api-workspace-decode-yaml]: <https://libtmux.org/swift/workspace/reference/workspace-decode(yaml-)/>
+[api-workspace]: https://libtmux.org/swift/workspace/reference/workspace/
+[api-workspacebuilder-build-on]: <https://libtmux.org/swift/workspace/reference/workspacebuilder-build(_-on-)/>
+[api-workspacebuilder]: https://libtmux.org/swift/workspace/reference/workspacebuilder/
+[api-workspacebuildererror]: https://libtmux.org/swift/workspace/reference/workspacebuildererror/
+[mod-tmux-workspace]: https://libtmux.org/swift/workspace/cli/
+[mod-tmuxworkspace]: https://libtmux.org/swift/workspace/reference/
 [r-tests-tmuxworkspacetests-fixtures-notice-md]: ../../Tests/TmuxWorkspaceTests/Fixtures/NOTICE.md
-[ref-cli-freeze]: https://libtmux.org/en/swift/latest/workspace/cli/freeze/
-[ref-cli-load]: https://libtmux.org/en/swift/latest/workspace/cli/load/
-[ref-concept-workspaces]: https://libtmux.org/en/swift/latest/concepts/workspaces/
-[ref-ws-config]: https://libtmux.org/en/swift/latest/workspace/configuration/
-[ref-ws-reference]: https://libtmux.org/en/swift/latest/workspace/reference/
+[ref-cli-freeze]: https://libtmux.org/swift/workspace/cli/freeze/
+[ref-cli-load]: https://libtmux.org/swift/workspace/cli/load/
+[ref-concept-workspaces]: https://libtmux.org/swift/concepts/workspaces/
+[ref-ws-config]: https://libtmux.org/swift/workspace/configuration/
+[ref-ws-reference]: https://libtmux.org/swift/workspace/reference/
