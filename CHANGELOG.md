@@ -28,6 +28,14 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Changed
 
+- **Breaking.** `Server.options(_:)`, `Server.hooks(_:)`,
+  `Server.environment(_:)` and `Server.buffers()` throw
+  `TmuxError.commandFailed` when tmux rejects the read. Handle that error
+  where an empty list previously stood for a failed command. An empty table
+  still returns `[]`.
+- **Breaking.** A rejected write such as `Server.deleteBuffer(named:)` throws
+  `TmuxError.commandFailed` with the command, exit status and diagnostic.
+  Update handlers that caught `invocationFailed` for rejected writes.
 - `tmuxExecutablePath()` in `TmuxFixture` reads `LIBTMUX_TEST_TMUX` ahead of
   `LIBTMUX_TMUX_BIN`, `PATH` and the standard install locations, treating an
   empty or whitespace-only value in either variable as unset while keeping
@@ -36,6 +44,12 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Fixed
 
+- `Server` throws `TmuxError.cancelled` when a task waiting for the first
+  version probe is cancelled. A shared probe runs until it answers or its
+  last caller leaves.
+- `Server.windows(where:)` and other filtered listings preserve Swift string
+  equality for literals containing `K`, a semicolon or a backtick. A filter
+  for `"K"` also matches the Kelvin sign.
 - `Server.environment(_:)` and `Server.environmentValue(_:in:)` return
   dollar signs and literal backslashes as stored on tmux 3.4. (#159)
 - `Server.killServer()` returns once the daemon has stopped accepting

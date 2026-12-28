@@ -752,7 +752,13 @@ actor ServerRuntime {
     }
     /// What the executable reports, read once an endpoint has no daemon.
     private var executableVersion: ServerVersion?
-    private var probing: Task<ServerVersion?, any Error>?
+    struct DaemonProbe {
+        let id: UInt64
+        let task: Task<Void, Never>
+        var waiters: [UInt64: CheckedContinuation<Result<ServerVersion?, TmuxError>, Never>]
+    }
+    private(set) var probing: DaemonProbe?
+    private var nextWaiterID: UInt64 = 0
 
     init(
         endpoint: Endpoint,
@@ -782,9 +788,7 @@ actor ServerRuntime {
         var retried = false
         while true {
             if rawArguments == ["kill-server"], daemonVersion == nil {
-                if let daemon = try await probeDaemon() {
-                    daemonVersion = daemon
-                } else {
+                if try await probeDaemon() == nil {
                     // Nothing listens, so there is nothing to stop and nothing
                     // for a release floor to protect. `-N` keeps the client
                     // from starting the server it was asked to stop.
@@ -907,7 +911,6 @@ actor ServerRuntime {
     func checkVersion() async throws(TmuxError) -> (version: ServerVersion, live: Bool) {
         if let daemonVersion { return (daemonVersion, true) }
         if let daemon = try await probeDaemon() {
-            daemonVersion = daemon
             return (daemon, true)
         }
         if let executableVersion { return (executableVersion, false) }
@@ -916,25 +919,49 @@ actor ServerRuntime {
         return (executable, false)
     }
 
-    /// Asks the daemon, and only a daemon that is already there.
-    ///
-    /// Callers that arrive while a probe is in flight share its answer, so
-    /// the first batch of concurrent commands spends one process on the version
-    /// check rather than one each.
+    /// Shares a probe until it answers or the last waiting caller cancels.
     private func probeDaemon() async throws(TmuxError) -> ServerVersion? {
-        let task: Task<ServerVersion?, any Error>
-        if let probing {
-            task = probing
-        } else {
-            task = Task { try await self.probeDaemonOnce() }
-            probing = task
+        let id = nextWaiterID
+        nextWaiterID &+= 1
+        let result: Result<ServerVersion?, TmuxError> = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: .failure(.cancelled))
+                    return
+                }
+                if probing == nil {
+                    let task = Task { await self.finishProbe(id) }
+                    probing = DaemonProbe(id: id, task: task, waiters: [:])
+                }
+                probing?.waiters[id] = continuation
+            }
+        } onCancel: {
+            Task { await self.cancelProbeWaiter(id) }
         }
-        defer { if probing == task { probing = nil } }
+        return try result.get()
+    }
+
+    private func finishProbe(_ id: UInt64) async {
+        let result: Result<ServerVersion?, TmuxError>
         do {
-            return try await task.value
+            result = .success(try await probeDaemonOnce())
         } catch {
-            throw normalizedTmuxError(error)
+            result = .failure(error)
         }
+        // A cancelled transport can return after its replacement has started.
+        guard let probe = probing, probe.id == id else { return }
+        probing = nil
+        if case .success(let daemon?) = result { daemonVersion = daemon }
+        for waiter in probe.waiters.values { waiter.resume(returning: result) }
+    }
+
+    private func cancelProbeWaiter(_ id: UInt64) {
+        guard let waiter = probing?.waiters.removeValue(forKey: id) else { return }
+        if probing?.waiters.isEmpty == true {
+            probing?.task.cancel()
+            probing = nil
+        }
+        waiter.resume(returning: .failure(.cancelled))
     }
 
     private func probeDaemonOnce() async throws(TmuxError) -> ServerVersion? {

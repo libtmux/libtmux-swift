@@ -35,23 +35,16 @@ enum FilterLowering {
         return String(out)
     }
 
-    /// Whether tmux comparing this literal byte for byte asks the same question
-    /// Swift does.
-    ///
-    /// Two reasons it may not, and both silently drop rows rather than failing:
-    ///
-    /// Swift's `==` is canonical equivalence, so `caf\u{e9}` and `cafe\u{301}`
-    /// are one string in Swift and two different byte sequences to tmux. A
-    /// pure-ASCII literal cannot be canonically equal to anything but itself,
-    /// which is what makes the two agree.
-    ///
-    /// A `#` is excluded as well. It is tmux's escape character, but the escape
-    /// has an exception: in `##[` the run is kept rather than collapsed,
-    /// because `#[` opens a style. No single encoding of a literal `#` is
-    /// therefore right in every position, so a literal carrying one is matched
-    /// at home instead.
+    /// Unicode normalizes K, ; and ` to these ASCII scalars. The exhaustive
+    /// scalar test checks this set against Swift's string equality.
+    static let canonicallyAliasedASCII: Set<Unicode.Scalar> = ["K", ";", "`"]
+
+    /// tmux compares literal bytes. Swift accepts canonically equivalent text,
+    /// and tmux can interpret a literal `#` as the start of a style.
     static func comparableAsBytes(_ literal: String) -> Bool {
-        literal.unicodeScalars.allSatisfy { $0.isASCII && $0 != "#" }
+        literal.unicodeScalars.allSatisfy {
+            $0.isASCII && $0 != "#" && !canonicallyAliasedASCII.contains($0)
+        }
     }
 
     /// Escapes a string so tmux's `m` modifier matches it literally, or `nil`
