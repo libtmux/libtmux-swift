@@ -1,0 +1,237 @@
+[
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "clearHistory"
+    ],
+    "commands": [
+      "clear-prompt-history"
+    ],
+    "kind": "other-command",
+    "why": "clearHistory sends clear-history; clear-prompt-history is a different command.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"clear-history\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "deleteBuffer"
+    ],
+    "commands": [
+      "kill-server"
+    ],
+    "kind": "other-command",
+    "why": "deleteBuffer sends delete-buffer, and not kill-server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Buffers.swift",
+        "has": [
+          "\"delete-buffer\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "kill"
+    ],
+    "commands": [
+      "kill-server"
+    ],
+    "kind": "other-command",
+    "why": "kill removes a session, window or pane with kill-session, kill-window and kill-pane; killServer is the one that sends kill-server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Mutations.swift",
+        "has": [
+          "\"kill-session\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Mutations.swift",
+        "has": [
+          "\"kill-window\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Mutations.swift",
+        "has": [
+          "\"kill-pane\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "removeEnvironment"
+    ],
+    "commands": [
+      "kill-server"
+    ],
+    "kind": "other-command",
+    "why": "removeEnvironment unsets a variable with set-environment -r, and sends no kill-server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Environment.swift",
+        "has": [
+          "\"set-environment\""
+        ],
+        "within": "removeEnvironment"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "selectLastPane"
+    ],
+    "commands": [
+      "select-pane"
+    ],
+    "kind": "other-command",
+    "why": "selectLastPane sends last-pane, and not select-pane.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"last-pane\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "selectNextWindow",
+      "selectPreviousWindow",
+      "selectLastWindow"
+    ],
+    "commands": [
+      "select-window"
+    ],
+    "kind": "other-command",
+    "why": "These send next-window, previous-window and last-window, which have their own entries, and not select-window.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"next-window\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"previous-window\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"last-window\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "waitForOutput"
+    ],
+    "commands": [
+      "wait-for"
+    ],
+    "kind": "no-send",
+    "why": "waitForOutput polls the pane's captured output in an OutputWaitSession; it does not send tmux's wait-for.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/WaitForOutput.swift",
+        "has": [
+          "OutputWaitSession("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Server",
+    "names": [
+      "windowLinks"
+    ],
+    "commands": [
+      "link-window"
+    ],
+    "kind": "other-command",
+    "why": "windowLinks lists the windows with list-windows -a and reads their links; it does not send link-window.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "\"list-windows\""
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "Snapshot",
+    "names": [
+      "windowLinks",
+      "init"
+    ],
+    "commands": [
+      "link-window"
+    ],
+    "kind": "values",
+    "why": "A Snapshot holds the window links of one capture and answers from them; it sends nothing.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Snapshot.swift",
+        "has": [
+          "public func windowLinks(of session: Session)"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Snapshot.swift",
+        "has": [
+          "fromIncarnation(windowLinks)"
+        ],
+        "within": "windowLinks"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "owner": "WindowAppearance",
+    "names": [
+      "link"
+    ],
+    "commands": [
+      "link-window"
+    ],
+    "kind": "values",
+    "why": "link is the window link one list-windows row describes; it is a value, not a command.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Window.swift",
+        "has": [
+          "public let link: WindowLink"
+        ]
+      }
+    ]
+  }
+]

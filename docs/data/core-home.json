@@ -1,0 +1,21 @@
+{
+  "objects": {
+    "server": "Server",
+    "session": "Session",
+    "window": "Window",
+    "pane": "Pane"
+  },
+  "capabilities": {
+    "objects": "Pane",
+    "ids": "PaneID",
+    "queries": "FilterExpr",
+    "errors": "TmuxError",
+    "traversal": "Server.panes()",
+    "test-fixtures": "withTmuxServer(socketFileName:_:)",
+    "argv": "TmuxCommand",
+    "servers": "Server",
+    "send-keys": "Server.sendKeys(_:to:literally:)",
+    "control-mode": "ControlSession",
+    "capture": "Server.capture(_:includingHistory:)"
+  }
+}

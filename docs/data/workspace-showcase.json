@@ -1,0 +1,145 @@
+{
+  "repo": "libtmux/libtmux-swift",
+  "revision": "e28b31d25dd9f3efcb7536de7930414f29b36e10",
+  "support": {
+    "presets": {
+      "2-pane-synchronized": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "2-pane-vertical": {
+        "supported": "yes",
+        "tested": "library-only"
+      },
+      "3-pane": {
+        "supported": "yes",
+        "tested": "library-only"
+      },
+      "4-pane": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "blank-panes": {
+        "supported": "yes",
+        "tested": "library-only"
+      },
+      "env-variables": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "focus-window-and-panes": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "main-pane-height-percentage": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "main-pane-height": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "minimal": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "options": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "pane-shell": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "plugin-system": {
+        "supported": "no",
+        "reason": "`plugins` is not an allowed key, so the load is refused before a session is made.",
+        "cite": {
+          "path": "Sources/TmuxWorkspaceCLI/WorkspaceCommands.swift",
+          "find": "\"workspace_builder_options\"",
+          "line": 1046
+        },
+        "tested": "missing"
+      },
+      "session-environment": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "shorthands": {
+        "supported": "caveat",
+        "reason": "A YAML file loads only in a build with the `YAMLWorkspaces` trait.",
+        "tested": "missing"
+      },
+      "skip-send-pane-level": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "skip-send": {
+        "supported": "yes",
+        "tested": "library-only"
+      },
+      "sleep-pane-level": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "sleep-virtualenv": {
+        "supported": "no",
+        "reason": "A command accepts only `cmd` and `enter`, so `sleep_before` and `sleep_after` are refused.",
+        "cite": {
+          "path": "Sources/TmuxWorkspaceCLI/WorkspaceCommands.swift",
+          "find": "[\"cmd\", \"enter\"]",
+          "line": 1169
+        },
+        "tested": "missing"
+      },
+      "sleep": {
+        "supported": "no",
+        "reason": "A command accepts only `cmd` and `enter`, so `sleep_before` and `sleep_after` are refused.",
+        "cite": {
+          "path": "Sources/TmuxWorkspaceCLI/WorkspaceCommands.swift",
+          "find": "[\"cmd\", \"enter\"]",
+          "line": 1169
+        },
+        "tested": "library-only"
+      },
+      "start-directory": {
+        "supported": "yes",
+        "tested": "other"
+      },
+      "suppress-history": {
+        "supported": "yes",
+        "tested": "missing"
+      },
+      "window-index": {
+        "supported": "yes",
+        "tested": "missing"
+      }
+    }
+  },
+  "examples": [
+    {
+      "topic": "start-directory",
+      "also": [],
+      "source": {
+        "path": "Tests/TmuxWorkspaceCLITests/WorkspaceCLITests.swift",
+        "lines": [
+          2101,
+          2105
+        ]
+      },
+      "note": "The directory does not exist: the load still succeeds, and warns that tmux will fall back to `$HOME`.",
+      "yaml": "session_name: missingdir\nstart_directory: /nonexistent/definitely/not/here\nwindows:\n  - panes:\n      - ~",
+      "sha256": "0b1f682bb8a42dacdfa3a5880f4ea8417fa742418b1d446518236cb7f5f09633",
+      "json": "{\n  \"session_name\": \"missingdir\",\n  \"start_directory\": \"/nonexistent/definitely/not/here\",\n  \"windows\": [\n    {\n      \"panes\": [\n        null\n      ]\n    }\n  ]\n}",
+      "tests": [
+        {
+          "path": "Tests/TmuxWorkspaceCLITests/WorkspaceCLITests.swift",
+          "name": "startDirectorySemantics",
+          "line": 2066,
+          "via": "cli",
+          "checks": "Runs load on a real tmux server and checks that it exits 0 and warns, naming the missing directory, that tmux will fall back to $HOME."
+        }
+      ]
+    }
+  ]
+}

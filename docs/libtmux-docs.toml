@@ -1,0 +1,84 @@
+schema = 1
+
+[ports.swift]
+projectName = "libtmux-swift"
+logoLanguage = "swift"
+shortName = "Sw"
+workspaceCli = "tmux-workspace load"
+workspaceCliAvailability = "local"
+name = "Swift"
+language = "Swift"
+packageName = "libtmux-swift"
+repo = "libtmux/libtmux-swift"
+checkout = "~/work/libtmux/libtmux-swift"
+worktree = "~/work/libtmux/libtmux-swift-docs"
+tagGrammar = "semver"
+renderer = "native-skinned"
+generator = "DocC (swift-docc-plugin)"
+installNote = "A target depends on the product, not the package: write .product(name: \"LibTmux\", package: \"libtmux-swift\"). The library is `LibTmux` while the package identity SwiftPM derives from the URL is `libtmux-swift`, which is neither the product name nor the `name:` in the package manifest."
+
+[[ports.swift.packages]]
+id = "workspace"
+name = "tmux-workspace"
+registry = "https://swiftpackageindex.com/libtmux/libtmux-swift"
+executable = "tmux-workspace"
+
+[ports.swift.packages.source]
+path = "Sources/TmuxWorkspaceCLI"
+ref = "master"
+
+[[ports.swift.packages.installs]]
+label = "SwiftPM"
+target = "Terminal"
+lang = "console"
+code = '''
+swift build \
+    --jobs 2 \
+    --traits YAMLWorkspaces \
+    --force-resolved-versions \
+    --product tmux-workspace'''
+note = "Run from a libtmux-swift checkout with Swift 6.2 or newer on Linux, or Xcode Swift 6.3 or newer on macOS. The command is .build/debug/tmux-workspace."
+
+[[ports.swift.packages]]
+id = "mcp"
+name = "libtmux-mcp"
+registry = "https://swiftpackageindex.com/libtmux/libtmux-swift"
+
+[ports.swift.packages.source]
+path = "Sources/LibTmuxMCP"
+ref = "master"
+
+[ports.swift.docsDispatch]
+workflow = "docs.yml"
+
+[ports.swift.registry]
+name = "Swift Package Index"
+url = "https://swiftpackageindex.com/libtmux/libtmux-swift"
+icon = "swift"
+
+[[ports.swift.installs]]
+label = "Package.swift"
+target = "Package.swift"
+lang = "swift"
+code = '''
+.package(
+    url: "https://github.com/libtmux/libtmux-swift.git",
+    from: "{version}"
+)'''
+note = "A range from this release up to the next major version. Any 0.1.N release may change the API, so pin `exact:` instead to avoid a break."
+
+[ports.swift.initProject]
+code = "swift package init --type executable"
+lang = "console"
+
+[ports.swift.installForms.release]
+code = ".package(url: \"https://github.com/libtmux/libtmux-swift\", from: \"{version}\")"
+lang = "swift"
+
+[ports.swift.installForms.prerelease]
+code = ".package(url: \"https://github.com/libtmux/libtmux-swift\", exact: \"{version}\")"
+lang = "swift"
+
+[ports.swift.installForms.git]
+code = ".package(url: \"https://github.com/libtmux/libtmux-swift\", exact: \"{tag}\")"
+lang = "swift"
