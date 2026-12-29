@@ -1,0 +1,53 @@
+[
+  {
+    "port": "swift",
+    "name": "guardedAction",
+    "purpose": "runs the command together with a marker that shows it ran, inside the guards that refuse a stale target",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "private static func guardedAction("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "\"if-shell\""
+        ],
+        "within": "guardedAction"
+      },
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "GuardedRequest("
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "commandGuard",
+    "purpose": "refuses the command when the server restarted or the target no longer matches what the value was read from",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "private static func commandGuard("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "TmuxCommand(\"if-shell\", arguments)"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift:422",
+        "has": [
+          "GuardedRequest("
+        ]
+      }
+    ]
+  }
+]

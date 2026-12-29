@@ -1,0 +1,332 @@
+[
+  {
+    "port": "swift",
+    "symbol": "Server.link(_:into:)",
+    "command": "link-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "\"link-window\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "runGuarded("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "transfer("
+        ],
+        "within": "link"
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "moving: false"
+        ],
+        "in": "Server.link(_:into:)"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.move(_:to:at:)",
+    "command": "move-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "\"move-window\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "runGuarded("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift:46",
+        "has": [
+          "transfer("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "moving: true"
+        ],
+        "in": "Server.move(_:to:at:)"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.breakPane(_:from:named:)",
+    "command": "break-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "TmuxCommand(\"break-pane\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "windowAppearance("
+        ],
+        "in": "Server.breakPane(_:from:named:)"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.breakPane(_:from:named:)",
+    "command": "if-shell",
+    "scope": null,
+    "when": "no name is given",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "\"if-shell\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Navigation.swift",
+        "has": [
+          "windowAppearance("
+        ],
+        "in": "Server.breakPane(_:from:named:)"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.capture(_:includingHistory:maximumLines:)",
+    "command": "capture-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "runIsolated("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "\"capture-pane\""
+        ],
+        "within": "captureTail"
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift:139",
+        "has": [
+          "captureTail("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "captureTail("
+        ],
+        "in": "Server.capture(_:includingHistory:maximumLines:)"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.capture(_:includingHistory:maximumLines:)",
+    "command": "display-message",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Formats.swift",
+        "has": [
+          "runGuarded(command, by: values"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Formats.swift:359",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Formats.swift",
+        "has": [
+          "format("
+        ],
+        "within": "formatGlobal"
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "formatGlobal("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift:138",
+        "has": [
+          "captureBounds(for: pane)"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "captureTail("
+        ],
+        "in": "Server.capture(_:includingHistory:maximumLines:)"
+      }
+    ],
+    "incidental": true
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.captureRange(_:startingAt:endingAt:joiningWrappedLines:maximumLines:)",
+    "command": "display-message",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Formats.swift",
+        "has": [
+          "runGuarded(command, by: values"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Formats.swift:359",
+        "has": [
+          "\"display-message\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Formats.swift",
+        "has": [
+          "format("
+        ],
+        "within": "formatGlobal"
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "formatGlobal("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/PaneInteraction.swift",
+        "has": [
+          "captureBounds(for: pane)"
+        ],
+        "in": "Server.captureRange(_:startingAt:endingAt:joiningWrappedLines:maximumLines:)"
+      }
+    ],
+    "incidental": true
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.link(_:into:)",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "list("
+        ],
+        "within": "windowListingRows"
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "\"list-windows\", [\"-a\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "windowListingRows()"
+        ],
+        "within": "windowLinks"
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "windowLinks()"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "transfer("
+        ],
+        "in": "Server.link(_:into:)",
+        "within": "link"
+      }
+    ],
+    "incidental": true
+  },
+  {
+    "port": "swift",
+    "symbol": "Server.move(_:to:at:)",
+    "command": "list-windows",
+    "scope": "server",
+    "when": "no index is given",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "list("
+        ],
+        "within": "windowListingRows"
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "\"list-windows\", [\"-a\""
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "windowListingRows()"
+        ],
+        "within": "windowLinks"
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "windowLinks()"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "if let requestedIndex"
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift:46",
+        "has": [
+          "transfer("
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/WindowTransfers.swift",
+        "has": [
+          "transfer("
+        ],
+        "in": "Server.move(_:to:at:)"
+      }
+    ],
+    "incidental": true
+  }
+]

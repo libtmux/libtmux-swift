@@ -1,89 +1,58 @@
 name: docs
 
-# Publishes this port's documentation to https://libtmux.org/swift/, which
-# describes master. A release tag (bare, without a `v`) builds the same pages from master
-# again, so their install commands name the new release.
-#
-# libtmux/docs builds and publishes the tree, through two reusable workflows
-# pinned to one commit: port-docs.yml builds it from this repository's source,
-# and reusable-deploy.yml publishes it. Bump both pins together.
+# Publishes https://libtmux.org/swift/. A push to master publishes, and so
+# does a release tag, so that the install commands name the new release. Both
+# build the newest master, so a run that a newer one replaces in the queue
+# loses nothing. A pull request is built and checked, never published.
 
 on:
-  pull_request:
   push:
     branches: [master]
     tags: ['[0-9]*']
+  pull_request:
   workflow_dispatch:
     inputs:
-      source-ref:
-        description: Exact source ref to build
-        required: true
-        default: master
       publish:
-        description: Publish after the exact build passes
-        required: true
+        description: Publish after the build and its checks pass
         type: boolean
         default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: docs-${{ (github.event_name == 'push' || inputs.publish) && 'publish' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # A pull request builds the pages without publishing them; this port has no
-  # preview role.
-  build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@3aace0ad568ec580a8ca81f0154f75dec6ed4c26
-    with:
-      port: swift
-      source-ref: ${{ inputs.source-ref }}
-      publish: ${{ inputs.publish == true }}
-
-  # Mutable trunk deploys supersede older trunk builds, while immutable tag
-  # deploys queue via `queue: max` so no release version is ever dropped.
-  publish-trunk:
-    needs: build
-    if: needs.build.outputs.should-publish == 'true' && github.ref_type != 'tag'
-    concurrency:
-      group: docs-deploy-trunk-${{ github.repository }}
-      cancel-in-progress: true
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ (github.event_name == 'push' || inputs.publish) && 'docs' || '' }}
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@3aace0ad568ec580a8ca81f0154f75dec6ed4c26
-    with:
-      path-prefix: ${{ matrix.tree }}
-      artifact: docs-swift-${{ matrix.version }}
-      version-kind: ${{ matrix.kind }}
-      port: swift
-      version: ${{ matrix.version }}
-      environment: docs
-    secrets:
-      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
-      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
-
-  publish-tag:
-    needs: build
-    if: needs.build.outputs.should-publish == 'true' && github.ref_type == 'tag'
-    concurrency:
-      group: docs-deploy-tag-${{ github.repository }}
-      queue: max
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@3aace0ad568ec580a8ca81f0154f75dec6ed4c26
-    with:
-      path-prefix: ${{ matrix.tree }}
-      artifact: docs-swift-${{ matrix.version }}
-      version-kind: ${{ matrix.kind }}
-      port: swift
-      version: ${{ matrix.version }}
-      environment: docs
-    secrets:
-      role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
-      bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (github.event_name == 'push' || inputs.publish) && 'master' || '' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: 3.7c
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        env:
+          MISE_SWIFT_GPG_VERIFY: 'true'
+        with:
+          version: 2026.9.17
+          cache: false
+      - uses: libtmux/docs@0823b0fcc9ff396f3eae6122577af058f2b835f5
+        with:
+          port: swift
+          prepare: |
+            swift build --force-resolved-versions --enable-all-traits --jobs 2 -Xswiftc -emit-symbol-graph \
+              -Xswiftc -emit-symbol-graph-dir -Xswiftc "$PWD/symbolgraph"
+          publish: ${{ github.event_name == 'push' || inputs.publish == true }}
+          role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
+          bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}

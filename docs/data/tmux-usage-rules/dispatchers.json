@@ -1,0 +1,814 @@
+[
+  {
+    "port": "swift",
+    "name": "TmuxCommand",
+    "kind": "builder",
+    "why": "The value that names a tmux command and its arguments, which a dispatch call takes.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/TmuxCommand.swift",
+        "has": [
+          "struct TmuxCommand"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "expectSuccess",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Mutations.swift",
+        "has": [
+          "expectSuccess(_"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Mutations.swift",
+            "has": [
+              "run(command)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Mutations.swift:136",
+        "has": [
+          "expectSuccess"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Mutations.swift",
+            "has": [
+              "runGuarded(command, by: values)"
+            ],
+            "calls": "runGuarded"
+          },
+          {
+            "at": "Sources/LibTmux/GuardedRequest.swift",
+            "has": [
+              "run(rawArguments: request.commands.argumentVector)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "run",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/CommandList.swift",
+        "has": [
+          "run(_"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/CommandList.swift",
+            "has": [
+              "run(rawArguments: list.argumentVector)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "func run(_ command: TmuxCommand)"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      },
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "func run(rawArguments:"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "runOptionCommand",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Options.swift",
+        "has": [
+          "runOptionCommand"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Options.swift",
+            "has": [
+              "run(command)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ],
+        "within": "runOptionCommand"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "list",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "list"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "list"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ],
+        "within": "list"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "runInOwnProcess",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "func runInOwnProcess("
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "runInOwnProcess"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "runGuarded",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/GuardedRequest.swift",
+        "has": [
+          "runGuarded"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/GuardedRequest.swift",
+            "has": [
+              "run(rawArguments: request.commands.argumentVector)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "send",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/ControlSession.swift",
+        "has": [
+          "public func send(_ command: TmuxCommand)"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/ControlSession.swift",
+            "has": [
+              "await send("
+            ],
+            "calls": "send"
+          },
+          {
+            "at": "Sources/LibTmux/ControlSession.swift",
+            "has": [
+              "enqueue("
+            ],
+            "calls": "enqueue",
+            "within": "send"
+          },
+          {
+            "at": "Sources/LibTmux/ControlSession.swift",
+            "has": [
+              "write("
+            ],
+            "leads": "write",
+            "why": "write is a closure the session keeps from when it was made, and the connection gives it the non-blocking line writer",
+            "within": "enqueue"
+          },
+          {
+            "at": "Sources/LibTmux/NonblockingLineWriter.swift",
+            "has": [
+              "systemWrite("
+            ],
+            "calls": "systemWrite",
+            "within": "write"
+          },
+          {
+            "at": "Sources/LibTmux/NonblockingLineWriter.swift",
+            "has": [
+              "Glibc.write("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "runTerminatingIsolated",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift",
+        "has": [
+          "runTerminatingIsolated"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run("
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "runTerminatingIsolated"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "runIsolated",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Server.swift:379",
+        "has": [
+          "runIsolated"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Server.swift:383",
+            "has": [
+              "runtime.run("
+            ],
+            "calls": "run",
+            "on": "ServerRuntime"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "windowAppearance",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Creation.swift",
+        "has": [
+          "windowAppearance"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Creation.swift",
+            "has": [
+              "runGuarded("
+            ],
+            "calls": "runGuarded",
+            "within": "windowAppearance"
+          },
+          {
+            "at": "Sources/LibTmux/GuardedRequest.swift",
+            "has": [
+              "run(rawArguments: request.commands.argumentVector)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ],
+        "within": "windowAppearance"
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "identifier",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/Creation.swift",
+        "has": [
+          "func identifier("
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/Creation.swift",
+            "has": [
+              "run(command)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "swift",
+    "name": "filtered",
+    "why": "Sends the TmuxCommand it is given to the server.",
+    "evidence": [
+      {
+        "at": "Sources/LibTmux/FilteredListings.swift",
+        "has": [
+          "filtered"
+        ],
+        "reaches": [
+          {
+            "at": "Sources/LibTmux/FilteredListings.swift",
+            "has": [
+              "run(command)"
+            ],
+            "calls": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "run(rawArguments: command.argumentVector)"
+            ],
+            "calls": "run",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "runtime.run(rawArguments: rawArguments)"
+            ],
+            "calls": "run",
+            "on": "ServerRuntime",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)"
+            ],
+            "calls": "send",
+            "within": "run"
+          },
+          {
+            "at": "Sources/LibTmux/Server.swift",
+            "has": [
+              "transport.run("
+            ],
+            "leads": "run",
+            "why": "a call through the ProcessTransport protocol; SubprocessTransport is the transport the library ships"
+          },
+          {
+            "at": "Sources/LibTmux/Transport.swift",
+            "has": [
+              "Subprocess.run("
+            ]
+          }
+        ],
+        "within": "filtered"
+      }
+    ]
+  }
+]
