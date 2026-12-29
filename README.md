@@ -1004,7 +1004,7 @@ Full documentation and sibling ports are at [libtmux.org](https://libtmux.org/).
 [api-server-setoption-to-scope]: <https://libtmux.org/swift/reference/server-setoption(_-to-scope-)/>
 [api-server-shellinvocation]: https://libtmux.org/swift/reference/server-shellinvocation/
 [api-server-snapshot]: <https://libtmux.org/swift/reference/server-snapshot()/>
-[api-server-splitwindow]: <https://libtmux.org/swift/reference/server-splitwindow(_-direction-size-startdirectory-environment-shell-)/>
+[api-server-splitwindow]: <https://libtmux.org/swift/reference/server-splitwindow(_-direction-size-startdirectory-)/>
 [api-server-using]: <https://libtmux.org/swift/reference/server-using(_-_-)/>
 [api-server-validatelayouts]: <https://libtmux.org/swift/reference/server-validatelayouts(_-)/>
 [api-server-version]: <https://libtmux.org/swift/reference/server-version()/>
