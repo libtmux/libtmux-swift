@@ -661,23 +661,107 @@ struct ProgramTests {
             let session = try await bootstrap(server)
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
-            // The lane's tmux makes the window, and a row is added to what it
-            // prints about it.
+            // The lane's tmux makes the window, and a field is added to the row
+            // it prints about it.
             let garbling = Server(
                 endpoint: server.endpoint,
                 tmuxExecutable: try shim(
                     in: directory,
                     """
                     case " $* " in
-                    *" new-window "*) "$real" "$@"; status=$?; echo unreadable; exit $status;;
+                    *" new-window "*)
+                        "$real" "$@" | sed 's/end[0-9][0-9]*$/more\(FormatProjection.separator)&/'
+                        exit 0;;
                     esac
                     """))
             let before = try await server.panes().map(\.id)
-            await #expect(throws: TmuxError.self) {
+            await #expect {
                 try await garbling.runProgram(["true"], in: session)
+            } throws: { error in
+                guard case .decodingFailed = error as? TmuxError else { return false }
+                return true
             }
             #expect(try await server.panes().map(\.id) == before)
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
+        }
+    }
+
+    @Test(
+        "a window is found and used when the answer that names it does not arrive whole",
+        arguments: [
+            // tmux gave the row up at once, after the ID, or the client died.
+            #""$real" "$@" > /dev/null; echo; exit 0"#,
+            #""$real" "$@" | sed 's/\(%[0-9]*\).*/\1/'; exit 0"#,
+            #""$real" "$@" > /dev/null; kill -9 $$"#,
+        ])
+    func windowWithoutAnAnswer(_ answering: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let listed = directory.appendingPathComponent("listed")
+            // The first listing that looks for the window is cut short too.
+            let losing = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" new-window "*) \(answering);;
+                    *" list-panes "*)
+                        if mkdir '\(listed.path)' 2>/dev/null; then
+                            "$real" "$@" | sed 's/end[0-9][0-9]*$//'
+                            exit 0
+                        fi;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            let result = try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test("a hook of the user's that fails or prints does not fail a run")
+    func failingHooks() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let hooks = [
+                "after-new-window", "after-if-shell", "after-set-option", "after-respawn-pane",
+                "after-capture-pane", "after-run-shell", "after-kill-pane",
+            ]
+            let before = try await server.panes().map(\.id)
+            // The first prints a line of its own to the client as well.
+            for body in [#"run-shell "exit 1""#, "set-option no-such-option x"] {
+                for hook in hooks {
+                    _ = try await server.run(TmuxCommand("set-hook", ["-g", hook, body]))
+                }
+                let result = try await server.runProgram(
+                    ["/bin/sh", "-c", "echo hello; exec sleep 600"], in: session,
+                    timeout: .milliseconds(500))
+                #expect(result.exit == .signalled(.terminate), Comment(rawValue: body))
+                #expect(result.output.lines == ["hello"], Comment(rawValue: body))
+                #expect(try await server.panes().map(\.id) == before, Comment(rawValue: body))
+            }
+        }
+    }
+
+    @Test(
+        "a hook of the user's that splits the new window keeps its pane and not the program's",
+        arguments: ["split-window -h 'sleep 601'", "split-window -d 'sleep 601'"])
+    func splittingHook(_ body: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let before = try await server.panes().map(\.id)
+            _ = try await server.run(TmuxCommand("set-hook", ["-g", "after-new-window", body]))
+            let result = try await server.runProgram(
+                ["/bin/sh", "-c", "echo hello; sleep 0.5; exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(result.output.lines == ["hello"])
+            // What the hook started is not the library's to end.
+            let left = try await server.panes().filter { !before.contains($0.id) }
+            #expect(left.count == 1)
+            #expect(left.first?.isDead == false)
         }
     }
 
@@ -1011,38 +1095,45 @@ struct ProgramTests {
     @Test("a window whose program cannot be told from another is removed again")
     func unnamedLaunchIsRemoved() async throws {
         try await expectLaunchIsRemoved(
-            answering: "echo unreadable; exit 0",
-            with: .invocationFailed(reason: "tmux did not name the process it started"))
+            answering: "kill -9 $$", with: .invocationFailed(reason: ""))
     }
 
-    @Test("a check that tmux gave up on does not leave the program behind")
+    /// `sh` for a ``shim(in:_:)`` that empties every check of a request while
+    /// `condition` holds.
+    ///
+    /// tmux gives up on a format 100 ms after it began one, so a daemon that is
+    /// held up for that long reads a check that holds as false, as it does an
+    /// empty one.
+    private static func emptyingChecks(while condition: String) -> String {
+        """
+        if \(condition); then
+            for argument; do
+                shift
+                case "$argument" in '#{&&:'*'#{pid}}') argument=;; esac
+                set -- "$@" "$argument"
+            done
+        fi
+        """
+    }
+
+    @Test("a check that tmux gave up on is asked again, and does not leave the program behind")
     func checkCutShort() async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
-            let odd = directory.appendingPathComponent("odd")
-            // tmux gives up on a format 100 ms after it began one, so a daemon
-            // held up for that long reads a check that holds as false. Every
-            // other check of a pane is emptied here, which reads the same.
+            let odd = directory.appendingPathComponent("odd").path
+            // Two of three requests, so a second refusal says no more than the
+            // first.
             let held = Server(
                 endpoint: server.endpoint,
                 tmuxExecutable: try shim(
                     in: directory,
-                    """
-                    case "$*" in
-                    *'#{&&:#{==:#{pane_id},'*)
-                        if mkdir '\(odd.path)' 2>/dev/null; then
-                            for argument; do
-                                shift
-                                case "$argument" in '#{&&:#{==:#{pane_id},'*) argument=;; esac
-                                set -- "$@" "$argument"
-                            done
-                        else
-                            rmdir '\(odd.path)'
-                        fi;;
-                    esac
-                    """))
+                    Self.emptyingChecks(
+                        while: """
+                            mkdir '\(odd)' 2>/dev/null || mkdir '\(odd)2' 2>/dev/null \
+                                || { rmdir '\(odd)' '\(odd)2'; false; }
+                            """)))
             let before = try await server.panes().map(\.id)
             try await held.withProgram(["sleep", "600"], in: session) { program in
                 let listed = try await server.panes().map(\.id)
@@ -1052,6 +1143,76 @@ struct ProgramTests {
             let result = try await held.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
             #expect(result.exit == .exited(status: 7))
             #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test("a scope that never gets an answer about its pane says so")
+    func checkNeverAnswered() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let stuck = directory.appendingPathComponent("stuck")
+            let held = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory, Self.emptyingChecks(while: "[ -e '\(stuck.path)' ]")))
+            // The pane is still there, so an end without an error would be a
+            // false one.
+            await #expect(throws: Support.Versions.heldUp) {
+                try await held.withProgram(["sleep", "600"], in: session) { _ in
+                    try Data().write(to: stuck)
+                }
+            }
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount + 1])
+        }
+    }
+
+    @Test("an answer that tmux cut short is asked for again, and is not taken for a shorter one")
+    func answerCutShort() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let odd = directory.appendingPathComponent("odd").path
+            // Every other answer loses the end of its rows, and the first
+            // reading of the scrollback loses how far back it starts.
+            let cutting = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" capture-pane "*)
+                        if mkdir '\(odd)-capture' 2>/dev/null; then
+                            for argument; do
+                                shift
+                                case "$argument" in -1000) argument=;; esac
+                                set -- "$@" "$argument"
+                            done
+                            exec "$real" "$@"
+                        fi;;
+                    esac
+                    case "$*" in
+                    *libtmux-program-*)
+                        if mkdir '\(odd)' 2>/dev/null; then
+                            "$real" "$@" | sed 's/end[0-9][0-9]*$//'
+                            exit 0
+                        fi
+                        rmdir '\(odd)';;
+                    esac
+                    """))
+            let gate = directory.appendingPathComponent("gate")
+            let count = ["/bin/sh", "-c", Self.countThenStay, "sh", gate.path]
+            let output = try await cutting.withProgram(count, in: session) { program in
+                #expect(
+                    try await waitUntil { try await server.capture(program.pane).contains("300") })
+                #expect(try await program.wait(timeout: .milliseconds(100)) == nil)
+                return try await program.output()
+            }
+            #expect(output.lines == (1...300).map(String.init))
+            #expect(output.droppedLines == 0)
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
         }
     }
 
