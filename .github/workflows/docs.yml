@@ -47,7 +47,7 @@ jobs:
         with:
           version: 2026.9.17
           cache: false
-      - uses: libtmux/docs@1730ddb5a11490833472450d340f199a94efbda3
+      - uses: libtmux/docs@ead45ddb965f0471b080f72c60625064c63300dc
         with:
           port: swift
           prepare: |
