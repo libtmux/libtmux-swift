@@ -224,9 +224,18 @@ public actor Program {
     /// How the program ended, or `nil` while it runs.
     private func observe() async throws(TmuxError) -> ProgramExit? {
         if let exit { return exit }
-        let ended = try await server.programExit(in: pane, running: processID)
-        exit = ended
-        return ended
+        let ended: ProgramExit?
+        do {
+            ended = try await server.programExit(in: pane, running: processID)
+        } catch {
+            // Another call can read the end while this read is on its way,
+            // and the scope can remove the pane before this read reaches
+            // tmux. The end is known then, whatever this read met.
+            if let exit { return exit }
+            throw error
+        }
+        if let ended { exit = ended }
+        return exit
     }
 
     /// Ends a program that is still running: `SIGTERM`, and `SIGKILL` when it

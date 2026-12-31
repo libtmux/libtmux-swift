@@ -809,4 +809,46 @@ struct ProgramTests {
             #expect(try await server.panes().map(\.id) == before)
         }
     }
+
+    @Test("a wait that was reading when the pane went away returns the end another wait read")
+    func waitInFlightAtRemoval() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let hold = directory.appendingPathComponent("hold")
+            let held = directory.appendingPathComponent("held")
+            // Holds back the first read of a program's state that starts
+            // while `hold` exists, until `hold` is gone.
+            let slow = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case "$*" in
+                    *pane_dead_status*)
+                        if [ -e '\(hold.path)' ] && mkdir '\(held.path)' 2>/dev/null; then
+                            while [ -e '\(hold.path)' ]; do sleep 0.02; done
+                        fi;;
+                    esac
+                    """))
+
+            let (reading, early) = try await slow.withProgram(
+                ["/bin/sh", "-c", "exit 3"], in: session
+            ) { program in
+                #expect(
+                    try await waitUntil { try await server.pane(program.pane.id)?.isDead == true })
+                try Data().write(to: hold)
+                let reading = Task { try await program.wait() }
+                #expect(try await waitUntil { FileManager.default.fileExists(atPath: held.path) })
+                // A second wait reads the end while the first is still reading.
+                return (reading, try await program.wait())
+            }
+            #expect(early == .exited(status: 3))
+            // The scope has removed the pane, and only now does the first read
+            // reach tmux.
+            try FileManager.default.removeItem(at: hold)
+            #expect(try await reading.value == .exited(status: 3))
+        }
+    }
 }
