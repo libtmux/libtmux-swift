@@ -535,6 +535,52 @@ struct ProgramTests {
         }
     }
 
+    @Test("a pane that is gone is refused, and an attached client's pane is left alone")
+    func gonePaneWithAClientAttached() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            guard case let .socketPath(socket) = server.endpoint else { return }
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("pid").path
+            // tmux reads `if-shell`, `run-shell` and `display-message` aimed
+            // at a pane that is gone against the active pane of an attached
+            // client. This is that pane, and its process is the one a signal
+            // without the pane fence would reach.
+            let bystander = try #require(try await server.panes().first)
+            try await server.run("echo $$ > '\(record)'; exec sleep 600", in: bystander)
+            #expect(
+                try await waitUntil {
+                    (try? String(contentsOfFile: record, encoding: .utf8))?.hasSuffix("\n") == true
+                })
+            let processID = try #require(
+                Int32(
+                    try String(contentsOfFile: record, encoding: .utf8)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)))
+            let client = try StoppedControlClient(socketPath: socket, session: session.name)
+            defer { client.release() }
+            #expect(try await waitUntil { try await server.clients().count == 1 })
+
+            try await server.withProgram(["sleep", "600"], in: session) { program in
+                // Somebody else removes the program's pane.
+                try await server.kill(program.pane)
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.wait(timeout: .seconds(1))
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.output(maximumLines: 10)
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.terminate()
+                }
+            }
+            // A signal that went astray has arrived by now.
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(isRunning(processID))
+            #expect(try await server.panes().map(\.id) == [bystander.id])
+        }
+    }
+
     @Test(
         "a connected server runs a program the same way",
         .enabled(if: laneSupportsControl, "control mode needs tmux 3.7"))

@@ -194,6 +194,7 @@ public actor Program {
     ///
     /// - Parameter maximumLines: how many rows to keep, counted from the newest.
     /// - Returns: the rows, and how many older ones were left out.
+    /// - Throws: ``TmuxError/staleServerValue`` when the pane is gone.
     public func output(maximumLines: Int = 1_000) async throws(TmuxError) -> PaneCapture {
         try await server.programOutput(pane, maximumLines: maximumLines)
     }
@@ -206,6 +207,8 @@ public actor Program {
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
+    /// - Throws: ``TmuxError/staleServerValue`` when the pane went away before
+    ///   the program's end was read. No signal is sent then.
     public func terminate(with signal: ProgramSignal = .terminate) async throws(TmuxError) {
         guard exit == nil else { return }
         try await server.signalProgram(in: pane, with: signal)
