@@ -851,4 +851,29 @@ struct ProgramTests {
             #expect(try await reading.value == .exited(status: 3))
         }
     }
+
+    @Test("a scope whose daemon is gone ends without an error of its own")
+    func daemonGoneMidRun() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let answer = try await server.withProgram(["sleep", "600"], in: session) { _ in
+                try await server.killServer()
+                return 1
+            }
+            #expect(answer == 1)
+        }
+    }
+
+    @Test("a scope whose daemon was replaced leaves the new daemon as it is")
+    func daemonReplacedMidRun() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            try await server.withProgram(["sleep", "600"], in: session) { _ in
+                try await server.killServer()
+                _ = try await server.newSession(named: "second")
+            }
+            #expect(try await server.sessions().map(\.name) == ["second"])
+            #expect(try await server.panes().count == 1)
+        }
+    }
 }
