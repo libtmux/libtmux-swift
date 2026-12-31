@@ -169,9 +169,6 @@
           ]
         },
         {
-          "command" : "pipe-pane"
-        },
-        {
           "command" : "respawn-pane",
           "flags" : [
             "-k"

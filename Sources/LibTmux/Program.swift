@@ -129,10 +129,6 @@ public actor Program {
     /// program, or to
     /// ``Server/waitForOutput(in:matching:stoppingAt:requiringFreshOutput:startingAt:timeout:tailLimit:)``
     /// to wait for what it prints. The scope removes the pane when it ends.
-    ///
-    /// Below tmux 3.7 the pane carries a pipe, which makes it rarer for tmux to
-    /// drop what the program prints right before it ends.
-    /// ``Server/pipe(_:to:)`` replaces that pipe.
     public nonisolated let pane: Pane
 
     private let server: Server
@@ -282,14 +278,8 @@ extension Server {
     ///
     /// The output is what the pane holds once the program has ended, and its
     /// end can be missing when the program exits right after writing. That was
-    /// seen on every tmux release tested, from 3.3a to 3.8, and more often
-    /// before 3.7: tmux closes a pane's terminal when it collects the program,
-    /// and through 3.6b it
-    /// [looks for output still pending there only on a pane with a pipe](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384),
-    /// where
-    /// [3.7 looks on every pane](https://github.com/tmux/tmux/blob/3.7/CHANGES?plain=1#L50).
-    /// Below 3.7 this call opens a pipe on the pane, which makes the loss
-    /// rarer there and does not end it. The exit status and signal are exact.
+    /// seen on every tmux release tested, 3.8 included. The exit status and
+    /// signal are exact.
     ///
     /// - Parameters:
     ///   - arguments: the executable, then its arguments. A name with no
@@ -405,11 +395,10 @@ extension Server {
         var launch = try environmentFlags(environment)
         if let startDirectory { launch += ["-c", tmuxLiteralArgument(startDirectory)] }
         launch += ["--"] + (try Self.programCommand(arguments))
-        let pipingOutput = Self.needsOutputPipe(checked.version)
 
         let server = self
         let started = await Task {
-            await server.acquiredProgram(launch, pipingOutput: pipingOutput, in: session)
+            await server.acquiredProgram(launch, in: session)
         }.value
         let program = try started.get()
         guard !Task.isCancelled else {
@@ -419,40 +408,21 @@ extension Server {
         return program
     }
 
-    /// Whether tmux `release` looks for a program's pending output only on a
-    /// pane with a pipe.
-    ///
-    /// Before 3.7 tmux closes the terminal of a pane without a pipe as soon as
-    /// it has collected the program, whatever is still pending there. From 3.7
-    /// it looks for pending output on every pane. A pipe makes the loss of a
-    /// program's last output rarer on the older releases and does not end it:
-    /// the loss is seen on every release.
-    static func needsOutputPipe(_ release: TmuxVersion) -> Bool {
-        release < TmuxVersion(major: 3, minor: 7)
-    }
-
     private func acquiredProgram(
         _ launch: [String],
-        pipingOutput: Bool,
         in session: Session
     ) async -> Result<Program, TmuxError> {
         do {
-            return .success(
-                try await acquireProgram(launch, pipingOutput: pipingOutput, in: session))
+            return .success(try await acquireProgram(launch, in: session))
         } catch {
             return .failure(error)
         }
     }
 
-    /// - Parameters:
-    ///   - launch: what follows the target in `respawn-pane`: its flags, `--`
-    ///     and the program.
-    ///   - pipingOutput: whether to give the pane a pipe that discards what it
-    ///     is sent, for a release that looks for a program's last output only
-    ///     on a pane with one.
+    /// - Parameter launch: what follows the target in `respawn-pane`: its
+    ///   flags, `--` and the program.
     private func acquireProgram(
         _ launch: [String],
-        pipingOutput: Bool,
         in session: Session
     ) async throws(TmuxError) -> Program {
         // The pane starts with a program that only waits. `remain-on-exit` has
@@ -482,16 +452,13 @@ extension Server {
         let program = Program(server: self, pane: pane)
 
         let id = pane.id.rawValue
-        var commands = [
+        let commands = [
             ["set-option", "-p", "-t", id, "remain-on-exit", "on"],
             // tmux writes a line into a dead pane by default, below the
             // program's output; the output is returned as printed.
             ["set-option", "-p", "-t", id, "remain-on-exit-format", ""],
+            ["respawn-pane", "-k", "-t", id] + launch,
         ]
-        if pipingOutput {
-            commands.append(["pipe-pane", "-t", id, "exec cat >/dev/null"])
-        }
-        commands.append(["respawn-pane", "-k", "-t", id] + launch)
         let failure: TmuxError
         do {
             let launched = try await runProgramCommands(commands, fencedBy: .pane(pane))

@@ -164,7 +164,7 @@ extension Support {
                     "Program.terminate(with:)",
                 ],
                 commands: [
-                    Command("new-window"), Command("set-option", "-p"), Command("pipe-pane"),
+                    Command("new-window"), Command("set-option", "-p"),
                     Command("respawn-pane", "-k"), Command("display-message", "-p"),
                     Command("capture-pane", "-p", "-S", "-E"), Command("run-shell", "-b", "-t"),
                     Command("kill-pane"),

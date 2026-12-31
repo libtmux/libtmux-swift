@@ -107,20 +107,6 @@ struct ProgramRuleTests {
             try feature.require(Support.Versions.requireCore("\(feature.minimum)"))
         }
     }
-
-    @Test("a release below 3.7 gets a pipe on the program's pane, and a newer one does not")
-    func outputPipe() throws {
-        for release in ["3.3a", "3.4", "3.5a", "3.6b", "next-3.7", "3.7-rc"] {
-            #expect(
-                Server.needsOutputPipe(try #require(TmuxVersion(parsing: release))),
-                Comment(rawValue: release))
-        }
-        for release in ["3.7", "3.7a", "3.8", "next-3.9"] {
-            #expect(
-                !Server.needsOutputPipe(try #require(TmuxVersion(parsing: release))),
-                Comment(rawValue: release))
-        }
-    }
 }
 
 // MARK: - Refusal before anything is created
@@ -172,7 +158,7 @@ struct ProgramRefusalTests {
         let calls = await transport.calls
         #expect(!calls.isEmpty)
         #expect(calls.allSatisfy { $0.contains("run-shell") && $0.contains("-C") })
-        for command in ["new-window", "set-option", "pipe-pane", "respawn-pane", "kill-pane"] {
+        for command in ["new-window", "set-option", "respawn-pane", "kill-pane"] {
             #expect(!(await transport.ran(command)), Comment(rawValue: command))
             #expect(!calls.contains { $0.contains(command) }, Comment(rawValue: command))
         }
@@ -333,17 +319,6 @@ struct ProgramTests {
                 return first
             }
             #expect(exit == .exited(status: 3))
-        }
-    }
-
-    @Test("below tmux 3.7 the program's pane has a pipe")
-    func outputPipe() async throws {
-        try await withTmuxServer { server in
-            let session = try await bootstrap(server)
-            let piped = try await server.withProgram(["sleep", "600"], in: session) { program in
-                try await server.format("#{pane_pipe}", addressing: program.pane.id.rawValue)
-            }
-            #expect(piped == (laneAtLeast(3, 7) ? "0" : "1"))
         }
     }
 
