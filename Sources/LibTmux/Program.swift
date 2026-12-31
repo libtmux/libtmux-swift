@@ -400,8 +400,8 @@ extension Server {
         environment: [String: String]
     ) async throws(TmuxError) -> Program {
         let checked = try await versionCheck().version
-        try TmuxFeature.programArguments.require(checked)
         try TmuxFeature.ownedProgram.require(checked)
+        try TmuxFeature.programArguments.require(checked)
         var launch = try environmentFlags(environment)
         if let startDirectory { launch += ["-c", tmuxLiteralArgument(startDirectory)] }
         launch += ["--"] + (try Self.programCommand(arguments))

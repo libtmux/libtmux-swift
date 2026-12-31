@@ -147,7 +147,7 @@
       "handling" : "refuse",
       "id" : "program-argv",
       "name" : "Literal program arguments",
-      "since" : "3.3a",
+      "since" : "3.7",
       "summary" : "Start a program in a pane from an executable and arguments no shell reads."
     },
     {
@@ -206,7 +206,7 @@
       "handling" : "refuse",
       "id" : "program-owned",
       "name" : "Owned programs",
-      "since" : "3.3a",
+      "since" : "3.7",
       "summary" : "Run a program in a pane the call creates until it ends, report its exit status or signal and a bounded part of its output, end it on request, and remove the pane."
     }
   ],

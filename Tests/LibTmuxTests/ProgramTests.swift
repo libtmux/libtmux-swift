@@ -10,6 +10,11 @@ import TmuxFixture
     import Glibc
 #endif
 
+/// Whether the lane's tmux is one a program runs on, by the release the
+/// capability table gives.
+private let laneRunsPrograms =
+    tmuxLaneRelease().map { $0 >= TmuxFeature.ownedProgram.minimum } ?? false
+
 // MARK: - Rules that need no tmux
 
 @Suite("owned programs: rules")
@@ -173,30 +178,75 @@ struct ProgramRefusalTests {
         }
     }
 
-    @Test("a release below what a program needs is refused by the gate before any command")
+    @Test("a supported release below what a program needs is refused before any command")
     func belowTheCapability() async throws {
-        let transport = VersionScript(daemon: "3.2a", executable: "3.7")
-        let server = try scripted(transport)
-        let session = session(of: server)
-        // The version check has an answer already, so only the gate is left to
-        // refuse the release.
-        await server.presumeSupported(
-            ServerVersion(token: "3.2a", version: try #require(TmuxVersion(parsing: "3.2a"))))
+        for release in ["3.3a", "3.6b", "3.7-rc"] {
+            let transport = VersionScript(daemon: release, executable: release)
+            let server = try scripted(transport)
+            let session = session(of: server)
+            // The version check has an answer already, so only the gate is
+            // left to refuse the release.
+            await server.presumeSupported(
+                ServerVersion(
+                    token: release, version: try #require(TmuxVersion(parsing: release))))
+            let expected = TmuxError.unsupportedTmuxVersion(
+                reported: release, required: "\(TmuxFeature.ownedProgram.minimum)",
+                operation: TmuxFeature.ownedProgram.operation)
 
-        let refused = await refusal { _ = try await server.runProgram(["true"], in: session) }
-        #expect(
-            refused
-                == .unsupportedTmuxVersion(
-                    reported: "3.2a", required: "3.3a",
-                    operation: TmuxFeature.programArguments.operation))
-        #expect(await transport.calls.isEmpty)
-        #expect(!(await transport.ran("new-window")))
+            #expect(
+                await refusal { _ = try await server.runProgram(["true"], in: session) }
+                    == expected, Comment(rawValue: release))
+            #expect(
+                await refusal {
+                    try await server.withProgram(["sleep", "600"], in: session) { _ in }
+                } == expected, Comment(rawValue: release))
+            #expect(await transport.calls.isEmpty, Comment(rawValue: release))
+        }
+    }
+}
+
+// MARK: - Refusal by a real tmux older than a program needs
+
+@Suite(
+    "owned programs: an older tmux",
+    .enabled(if: !laneRunsPrograms, "this tmux runs programs"),
+    .timeLimit(.minutes(5)))
+struct ProgramOlderTmuxTests {
+    @Test("an older tmux refuses a program and keeps the sessions and panes it had")
+    func refusedAndUnchanged() async throws {
+        try await withTmuxServer { server in
+            let session = try #require(try await server.session(named: "bootstrap"))
+            let lane = try #require(tmuxLaneRelease())
+            let expected = TmuxError.unsupportedTmuxVersion(
+                reported: "\(lane)", required: "\(TmuxFeature.ownedProgram.minimum)",
+                operation: TmuxFeature.ownedProgram.operation)
+            let sessions = try await server.sessions()
+            let windows = try await server.windows().map(\.id)
+            let panes = try await server.panes().map(\.id)
+
+            await #expect(throws: expected) {
+                try await server.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            }
+            await #expect(throws: expected) {
+                try await server.withProgram(["sleep", "600"], in: session) { _ in
+                    Issue.record("the scope ran its body")
+                }
+            }
+
+            #expect(try await server.sessions() == sessions)
+            #expect(try await server.windows().map(\.id) == windows)
+            #expect(try await server.panes().map(\.id) == panes)
+            #expect(try await server.session(named: "bootstrap")?.id == session.id)
+        }
     }
 }
 
 // MARK: - Against a real tmux
 
-@Suite("owned programs", .timeLimit(.minutes(5)))
+@Suite(
+    "owned programs",
+    .enabled(if: laneRunsPrograms, "a program needs a newer tmux"),
+    .timeLimit(.minutes(5)))
 struct ProgramTests {
     private func bootstrap(_ server: Server) async throws -> Session {
         try #require(try await server.session(named: "bootstrap"))
@@ -581,9 +631,7 @@ struct ProgramTests {
         }
     }
 
-    @Test(
-        "a connected server runs a program the same way",
-        .enabled(if: laneSupportsControl, "control mode needs tmux 3.7"))
+    @Test("a connected server runs a program the same way")
     func connectedServer() async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)

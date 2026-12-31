@@ -95,7 +95,9 @@ struct WaitingTests {
         }
     }
 
-    @Test("the documented program run returns the exit status and the output")
+    @Test(
+        "the documented program run returns the exit status and the output",
+        .enabled(if: laneAtLeast(3, 7), "a program run needs tmux 3.7"))
     func documentedProgramRunReturns() async throws {
         try await withTmuxServer { server in
             let session = try #require(try await server.session(named: "bootstrap"))
@@ -127,7 +129,9 @@ struct WaitingTests {
         }
     }
 
-    @Test("the documented program scope ends the program it owns")
+    @Test(
+        "the documented program scope ends the program it owns",
+        .enabled(if: laneAtLeast(3, 7), "a program run needs tmux 3.7"))
     func documentedProgramScopeEndsItsProgram() async throws {
         try await withTmuxServer { server in
             let session = try #require(try await server.session(named: "bootstrap"))

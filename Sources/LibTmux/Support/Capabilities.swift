@@ -142,7 +142,7 @@ extension Support {
                 name: "Literal program arguments",
                 summary:
                     "Start a program in a pane from an executable and arguments no shell reads.",
-                since: "3.3a", except: [], handling: .refuse, error: unsupported,
+                since: "3.7", except: [], handling: .refuse, error: unsupported,
                 apis: [
                     "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
                     "Server.withProgram(_:in:startDirectory:environment:_:)",
@@ -155,7 +155,7 @@ extension Support {
                     "Run a program in a pane the call creates until it ends, report its exit "
                     + "status or signal and a bounded part of its output, end it on request, "
                     + "and remove the pane.",
-                since: "3.3a", except: [], handling: .refuse, error: unsupported,
+                since: "3.7", except: [], handling: .refuse, error: unsupported,
                 apis: [
                     "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
                     "Server.withProgram(_:in:startDirectory:environment:_:)",
