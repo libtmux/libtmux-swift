@@ -34,6 +34,44 @@ answer, ``TmuxError/connectionClosed``, because the pane is still there.
 
 ## Pick the cheapest one that answers the question
 
+**You start the program: own it.**
+``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+starts a program in a pane of its own, waits for it to end and removes the
+pane. `arguments` is the executable and its arguments, such as
+`["make", "test"]`; tmux executes them as they are, and no shell reads them.
+The answer is the program's exit status or the signal that ended it, read from
+tmux and not from the screen, with the newest rows it printed:
+
+```swift
+let result = try await server.runProgram(
+    arguments,
+    in: session,
+    timeout: .seconds(600)
+)
+if !result.exit.isSuccess {
+    print(result.output.lines.joined(separator: "\n"))
+}
+```
+
+A program that stays up runs in
+``Server/withProgram(_:in:startDirectory:environment:_:)``. The scope hands
+its body the running ``Program`` and ends the program when the body returns or
+throws, and when the task is cancelled:
+
+```swift
+let ready = try RegexPattern("ready")
+let exit = try await server.withProgram(arguments, in: session) { program in
+    _ = try await server.waitForOutput(in: program.pane, matching: [ready])
+    try await program.terminate()
+    return try await program.wait()
+}
+```
+
+Both work on every supported tmux. tmux has no event for a program's end below
+3.8, so the wait reads the pane's state on a timer. The exit status and signal
+are exact. The end of the output can be missing when the program exits right
+after writing, on every release: <doc:PlatformSupport> says what tmux does.
+
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so
 nothing is inferred from what the screen looks like:

@@ -95,6 +95,50 @@ struct WaitingTests {
         }
     }
 
+    @Test("the documented program run returns the exit status and the output")
+    func documentedProgramRunReturns() async throws {
+        try await withTmuxServer { server in
+            let session = try #require(try await server.session(named: "bootstrap"))
+            let gate = FileManager.default.temporaryDirectory
+                .appendingPathComponent("libtmux-example-\(UUID().uuidString.prefix(8))")
+            defer { try? FileManager.default.removeItem(at: gate) }
+            // tmux can drop what a program writes right before it exits, so
+            // this one stays until its line is on the screen and only then
+            // goes.
+            let script = #"echo built; while [ ! -e "$1" ]; do sleep 0.05; done; exit 7"#
+            let before = try await server.panes().map(\.id)
+            async let finished = runningAProgram(
+                server, session: session, arguments: ["/bin/sh", "-c", script, "sh", gate.path])
+            #expect(
+                try await waitUntil {
+                    let panes = try await server.panes()
+                    guard let pane = panes.first(where: { !before.contains($0.id) }) else {
+                        return false
+                    }
+                    return try await server.capture(pane).contains("built")
+                })
+            try Data().write(to: gate)
+            let result = try await finished
+            #expect(result.exit == .exited(status: 7))
+            #expect(result.output.lines == ["built"])
+            #expect(!result.timedOut)
+            // The pane made for the program went with it.
+            #expect(try await server.panes().count == 1)
+        }
+    }
+
+    @Test("the documented program scope ends the program it owns")
+    func documentedProgramScopeEndsItsProgram() async throws {
+        try await withTmuxServer { server in
+            let session = try #require(try await server.session(named: "bootstrap"))
+            let exit = try await owningAProgram(
+                server, session: session,
+                arguments: ["/bin/sh", "-c", "echo ready; exec sleep 600"])
+            #expect(exit == .signalled(.terminate))
+            #expect(try await server.panes().count == 1)
+        }
+    }
+
     @Test("the documented output wait ends on the line it was given")
     func documentedOutputWaitMatches() async throws {
         try await withTmuxServer { server in
