@@ -199,8 +199,8 @@ public actor Program {
     ///
     /// Empty rows at the end are left out. tmux keeps as much scrollback as
     /// the `history-limit` option allows. One read holds 1 MiB at most: when
-    /// the rows asked for hold more, the newest of them that fit a read are
-    /// returned, fewer than fit when the scrollback is long, and
+    /// the rows asked for hold more, the read is repeated over half as much
+    /// scrollback until it fits, so fewer rows are returned and
     /// ``PaneCapture/droppedLines`` counts the others. No row is returned when
     /// the screen alone holds more than that.
     /// Once the program has ended, the end of what it printed can be missing
