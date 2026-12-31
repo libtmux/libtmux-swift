@@ -641,8 +641,8 @@ extension Server {
         guard fields.count == 2 else {
             throw .invocationFailed(reason: "tmux returned an invalid program state")
         }
-        // Both are empty until tmux has collected the program, also when the
-        // pane already reads as dead because the program closed its terminal.
+        // Both are empty until tmux has collected the program, also once the
+        // program has closed its terminal and keeps running.
         if fields[0].isEmpty, fields[1].isEmpty { return nil }
         guard let ended = ProgramExit(status: fields[0], signal: fields[1]) else {
             throw .invocationFailed(reason: "tmux reported an unreadable program exit")
@@ -652,9 +652,13 @@ extension Server {
 
     /// Has the tmux server signal the process it started in `pane`.
     ///
-    /// The server expands the pane's process ID and runs `kill` itself, so the
-    /// number is read where it means something. tmux gives a process ID no
-    /// meaning once it has collected the program, so nothing is sent then.
+    /// The server runs `kill` itself, so the number is used where it means
+    /// something. It is the one tmux gave the process it started, and the
+    /// check ahead of the signal compares the pane with it. `#{pane_pid}`
+    /// would not do here: from 3.8 it is empty once the program has closed its
+    /// terminal, which a program that ignores `SIGHUP` outlives. A process ID
+    /// has no meaning once tmux has collected the program, so nothing is sent
+    /// then.
     fileprivate func signalProgram(
         in pane: Pane,
         running processID: Int,
@@ -664,7 +668,7 @@ extension Server {
             throw .invocationFailed(reason: "a signal number is positive")
         }
         let collected = "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}"
-        let script = "#{?\(collected),:,kill -\(signal.number) #{pane_pid}} 2>/dev/null; :"
+        let script = "#{?\(collected),:,kill -\(signal.number) \(processID)} 2>/dev/null; :"
         let reply = try await runProgramCommands(
             [["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]],
             fencedBy: .pane(pane, running: processID))
@@ -807,13 +811,14 @@ extension Server {
         /// alone would let a command meant for the program reach what
         /// replaced it. The process ID tells the two apart.
         ///
-        /// From 3.8 tmux reports no process ID for a pane whose process has
-        /// ended, and the program's own pane is in that state once the
-        /// program has ended. A pane without one passes when the command it
-        /// was started with is still the one tmux recorded at the launch,
-        /// which a respawn with another command changes. A pane respawned
-        /// with the same command, or with none, whose replacement has ended
-        /// as well is the one case tmux 3.8 gives no way to tell apart.
+        /// From 3.8 tmux reports no process ID for a pane whose terminal is
+        /// closed, and the program's own pane is in that state once the
+        /// program has ended or has closed its terminal. A pane without one
+        /// passes when the command it was started with is still the one tmux
+        /// recorded at the launch, which a respawn with another command
+        /// changes. A pane respawned with the same command, or with none,
+        /// whose terminal is closed as well is the one case tmux 3.8 gives no
+        /// way to tell apart.
         static func pane(
             _ id: PaneID,
             running processID: Int,

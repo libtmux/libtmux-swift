@@ -941,6 +941,44 @@ struct ProgramTests {
         }
     }
 
+    @Test("a program that closed its terminal and ignores SIGHUP is still reached by a signal")
+    func signalWithoutATerminal() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("pid").path
+            // What `nohup` with its output sent elsewhere amounts to. From 3.8
+            // tmux reports no process for a pane whose terminal is closed.
+            let detach =
+                #"trap '' HUP; echo $$ > "$1"; exec <&- >&- 2>&-; exec sleep 600"#
+            let (processID, exit) = try await server.withProgram(
+                ["/bin/sh", "-c", detach, "sh", record], in: session
+            ) { program in
+                #expect(
+                    try await waitUntil {
+                        (try? String(contentsOfFile: record, encoding: .utf8))?.hasSuffix("\n")
+                            == true
+                    })
+                let text = try String(contentsOfFile: record, encoding: .utf8)
+                let processID = try #require(
+                    Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+                // Long enough for tmux to see the terminal close.
+                #expect(try await program.wait(timeout: .milliseconds(500)) == nil)
+                #expect(isRunning(processID))
+
+                try await program.terminate()
+                let ended = try await program.wait(timeout: .seconds(5))
+                // Ended here when the signal did not arrive, so that a failed
+                // case leaves nothing running.
+                if ended == nil { _ = kill(processID, SIGKILL) }
+                return (processID, ended)
+            }
+            #expect(exit == .signalled(.terminate))
+            #expect(!isRunning(processID))
+        }
+    }
+
     @Test("a window whose program could not be started is removed again")
     func failedLaunchIsRemoved() async throws {
         try await withTmuxServer { server in
