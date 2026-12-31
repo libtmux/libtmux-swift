@@ -189,6 +189,24 @@ struct ProgramRefusalTests {
             #expect(await transport.calls.isEmpty, Comment(rawValue: release))
         }
     }
+
+    @Test("an older daemon that replaced the one that was checked is refused as well")
+    func replacedByAnOlderRelease() async throws {
+        let transport = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try scripted(transport)
+        #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7"))
+        await transport.replaceDaemon(with: "3.6b")
+        // The session is one the older daemon gave to another server value.
+        let session = session(of: server)
+        #expect(
+            await refusal { _ = try await server.runProgram(["true"], in: session) }
+                == TmuxError.unsupportedTmuxVersion(
+                    reported: "3.6b", required: "\(TmuxFeature.ownedProgram.minimum)",
+                    operation: TmuxFeature.ownedProgram.operation))
+        for command in ["new-window", "respawn-pane"] {
+            #expect(!(await transport.ran(command)), Comment(rawValue: command))
+        }
+    }
 }
 
 // MARK: - Refusal by a real tmux older than a program needs

@@ -475,8 +475,19 @@ public struct Server: Sendable, Hashable {
         _ command: TmuxCommand,
         perStreamOutputLimit: Int
     ) async throws(TmuxError) -> TmuxReply {
+        try await runIsolated(
+            command, requiring: [], perStreamOutputLimit: perStreamOutputLimit)
+    }
+
+    /// - Parameter features: what the command needs of the daemon it reaches.
+    func runIsolated(
+        _ command: TmuxCommand,
+        requiring features: [TmuxFeature],
+        perStreamOutputLimit: Int
+    ) async throws(TmuxError) -> TmuxReply {
         try await runtime.run(
             rawArguments: command.argumentVector,
+            requiring: features,
             perStreamOutputLimit: perStreamOutputLimit
         )
     }
@@ -780,8 +791,12 @@ actor ServerRuntime {
         self.checkingVersions = checkingVersions
     }
 
+    /// - Parameter features: what the command needs of the daemon. They are
+    ///   checked against the release each batch is fenced to, so a daemon that
+    ///   replaced the first one is checked too.
     func run(
         rawArguments: [String],
+        requiring features: [TmuxFeature] = [],
         perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
     ) async throws(TmuxError) -> TmuxReply {
         guard perStreamOutputLimit >= 0 else {
@@ -807,6 +822,7 @@ actor ServerRuntime {
             }
             let (checked, live) = try await checkVersion()
             try TmuxCommandGuard.check(rawArguments, against: checked)
+            for feature in features { try feature.require(checked) }
             let marker = Support.Versions.makeMarker()
             let fenced = Support.Versions.fence(rawArguments, to: checked, marker: marker)
             try requireTmuxCommandFits(fenced)

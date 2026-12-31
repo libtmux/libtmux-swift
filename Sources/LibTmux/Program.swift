@@ -449,9 +449,6 @@ extension Server {
         startDirectory: String?,
         environment: [String: String]
     ) async throws(TmuxError) -> Program {
-        let checked = try await versionCheck().version
-        try TmuxFeature.ownedProgram.require(checked)
-        try TmuxFeature.programArguments.require(checked)
         var launch = try environmentFlags(environment)
         if let startDirectory { launch += ["-c", tmuxLiteralArgument(startDirectory)] }
         launch += ["--"] + (try Self.programCommand(arguments))
@@ -500,7 +497,8 @@ extension Server {
                     "-t", session.id.rawValue, "--", "sleep", "2147483647",
                 ]
             ],
-            fencedBy: .session(session))
+            fencedBy: .session(session),
+            requiring: [.ownedProgram, .programArguments])
         guard created.isSuccess else {
             throw .invocationFailed(reason: created.errorText)
         }
@@ -866,6 +864,7 @@ extension Server {
     private func runProgramCommands(
         _ commands: [[String]],
         fencedBy fence: ProgramFence,
+        requiring features: [TmuxFeature] = [],
         perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
     ) async throws(TmuxError) -> TmuxReply {
         let incarnation = try expectedIncarnation([fence.incarnation])
@@ -886,7 +885,7 @@ extension Server {
         var refusal = TmuxError.staleServerValue
         for _ in 1...2 {
             let reply = try await runIsolated(
-                command, perStreamOutputLimit: perStreamOutputLimit)
+                command, requiring: features, perStreamOutputLimit: perStreamOutputLimit)
             let refusals = reply.errorText.split(separator: "\n")
             if refusals.contains("unknown command: \(restarted)") {
                 refusal = .serverRestarted
