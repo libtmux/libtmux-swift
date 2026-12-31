@@ -940,4 +940,37 @@ struct ProgramTests {
             #expect(try await server.pane(pane.id)?.isDead == true)
         }
     }
+
+    @Test("a window whose program could not be started is removed again")
+    func failedLaunchIsRemoved() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            // tmux ends what a pane held before it starts the new program, so
+            // a launch that fails leaves a pane that no longer holds the
+            // process it was made with. Here the lane's tmux runs the launch
+            // and the answer says it failed.
+            let failing = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*)
+                        "$real" "$@" > /dev/null
+                        echo 'respawn pane failed: fork failed' >&2
+                        exit 1;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            await #expect(
+                throws: TmuxError.invocationFailed(reason: "respawn pane failed: fork failed")
+            ) {
+                try await failing.runProgram(["sleep", "600"], in: session)
+            }
+            #expect(try await server.panes().map(\.id) == before)
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
+        }
+    }
 }

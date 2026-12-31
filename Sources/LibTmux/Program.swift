@@ -543,7 +543,10 @@ extension Server {
         guard launched.isSuccess else {
             // The program never started, so the pane holds nothing worth
             // keeping and the reason it did not start is the error to report.
-            _ = await removedProgramPane(id, fencedBy: placeholder)
+            // The check ahead of the launch held, so the pane is the one made
+            // above. tmux ends what waits in it before it starts the program,
+            // so only the ID is left to remove it by.
+            _ = await removedProgramPane(id, fencedBy: .pane(id, of: session.incarnation))
             throw .invocationFailed(reason: launched.errorText)
         }
         var started = launched.text
