@@ -210,6 +210,18 @@ import Foundation
 /// - Clear the scrollback: ``Server/clearHistory(_:)``
 /// - Set the title: ``Server/setTitle(_:of:)``
 ///
+/// **Running a program.** Start a program from its arguments in a pane made for it; no shell reads
+/// them. One call runs the program to its end and returns its exit status or signal with the newest
+/// rows it printed. A scope hands you the running ``Program`` to wait on, read and end, and to type
+/// into through its pane. Both remove the pane when they return or throw, also when the task is
+/// cancelled.
+///
+/// - Run a program to its end:
+///   ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+/// - Own a program for a scope: ``Server/withProgram(_:in:startDirectory:environment:_:)``
+/// - While it runs: ``Program/wait(timeout:)``, ``Program/output(maximumLines:)``,
+///   ``Program/terminate(with:)``, ``Program/pane``
+///
 /// **Things that need a terminal.** None. Menus, popups, prompts, and key bindings need an attached
 /// client to mean anything, so this type leaves them out. Detaching acts on clients the server
 /// already holds and needs no terminal of its own, and a connected scope attaches a control-mode

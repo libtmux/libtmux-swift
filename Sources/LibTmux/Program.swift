@@ -1,0 +1,661 @@
+import Foundation
+
+#if canImport(Glibc)
+    import Glibc
+#elseif canImport(Darwin)
+    import Darwin
+#endif
+
+/// A signal, by its number on this system.
+public struct ProgramSignal: Sendable, Hashable, CustomStringConvertible {
+    /// The number the system gives the signal: 15 for `SIGTERM`.
+    public let number: Int32
+
+    public init(number: Int32) {
+        self.number = number
+    }
+
+    /// `SIGHUP`, what a program receives when its terminal goes away.
+    public static let hangUp = ProgramSignal(number: SIGHUP)
+    /// `SIGINT`, what Control-C sends.
+    public static let interrupt = ProgramSignal(number: SIGINT)
+    /// `SIGKILL`, which a program cannot catch or ignore.
+    public static let kill = ProgramSignal(number: SIGKILL)
+    /// `SIGTERM`, the request to end that a program can catch.
+    public static let terminate = ProgramSignal(number: SIGTERM)
+
+    /// `SIGTERM` for a signal with a name here, and `signal 64` for one
+    /// without.
+    public var description: String {
+        Self.names.first { $0.number == number }.map { "SIG" + $0.name } ?? "signal \(number)"
+    }
+
+    /// Reads a signal as tmux reports it in `pane_dead_signal`.
+    ///
+    /// tmux prints the number where the system has no table of signal names,
+    /// as on Linux, and the name from that table where it has one: `term` on
+    /// macOS and `TERM` on the BSDs.
+    init?(reported text: String) {
+        if let number = Int32(text) {
+            guard number > 0 else { return nil }
+            self.init(number: number)
+            return
+        }
+        var name = text.uppercased()
+        if name.hasPrefix("SIG") { name.removeFirst(3) }
+        guard let known = Self.names.first(where: { $0.name == name }) else { return nil }
+        self.init(number: known.number)
+    }
+
+    private static let names: [(name: String, number: Int32)] = {
+        var names: [(name: String, number: Int32)] = [
+            ("HUP", SIGHUP), ("INT", SIGINT), ("QUIT", SIGQUIT), ("ILL", SIGILL),
+            ("TRAP", SIGTRAP), ("ABRT", SIGABRT), ("BUS", SIGBUS), ("FPE", SIGFPE),
+            ("KILL", SIGKILL), ("USR1", SIGUSR1), ("SEGV", SIGSEGV), ("USR2", SIGUSR2),
+            ("PIPE", SIGPIPE), ("ALRM", SIGALRM), ("TERM", SIGTERM), ("CHLD", SIGCHLD),
+            ("CONT", SIGCONT), ("STOP", SIGSTOP), ("TSTP", SIGTSTP), ("TTIN", SIGTTIN),
+            ("TTOU", SIGTTOU), ("URG", SIGURG), ("XCPU", SIGXCPU), ("XFSZ", SIGXFSZ),
+            ("VTALRM", SIGVTALRM), ("PROF", SIGPROF), ("WINCH", SIGWINCH), ("IO", SIGIO),
+            ("SYS", SIGSYS),
+        ]
+        #if canImport(Darwin)
+            names += [("EMT", SIGEMT), ("INFO", SIGINFO)]
+        #endif
+        return names
+    }()
+}
+
+/// How a program ended.
+public enum ProgramExit: Sendable, Hashable {
+    /// The program returned this status. tmux reports status 1 for a program
+    /// it could not execute, so that case reads the same as a program that
+    /// ran and returned 1.
+    case exited(status: Int32)
+    /// A signal ended the program.
+    case signalled(ProgramSignal)
+
+    /// Whether the program returned status 0.
+    public var isSuccess: Bool { self == .exited(status: 0) }
+
+    /// Reads `pane_dead_status` and `pane_dead_signal`. tmux fills one of the
+    /// two once it has collected the program, and neither before that.
+    init?(status: String, signal: String) {
+        if !signal.isEmpty {
+            guard let signal = ProgramSignal(reported: signal) else { return nil }
+            self = .signalled(signal)
+        } else if let status = Int32(status) {
+            self = .exited(status: status)
+        } else {
+            return nil
+        }
+    }
+}
+
+/// What ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+/// hands back once the program has ended and its pane is gone.
+public struct ProgramResult: Sendable, Hashable {
+    /// How the program ended. After a timeout this is how it ended once it was
+    /// told to: usually ``ProgramExit/signalled(_:)`` with
+    /// ``ProgramSignal/terminate``.
+    public let exit: ProgramExit
+    /// Whether the timeout passed before the program ended by itself.
+    public let timedOut: Bool
+    /// The newest rows the program printed, read after it ended.
+    public let output: PaneCapture
+}
+
+/// A program running in a pane that
+/// ``Server/withProgram(_:in:startDirectory:environment:_:)`` created for it.
+///
+/// The scope owns the program: when its body returns or throws, or its task is
+/// cancelled, the scope ends the program and removes the pane. A `Program` can
+/// be handed to other tasks. A task that waits here and is cancelled stops
+/// waiting, and the program keeps running for its owner.
+///
+/// Every call goes to tmux in a process of its own, as arguments and not as a
+/// command line, so it works the same on a connected server.
+public actor Program {
+    /// The pane the program runs in.
+    ///
+    /// Pass it to ``Server/sendKeys(_:to:literally:)`` to type into the
+    /// program, or to
+    /// ``Server/waitForOutput(in:matching:stoppingAt:requiringFreshOutput:startingAt:timeout:tailLimit:)``
+    /// to wait for what it prints. The scope removes the pane when it ends.
+    ///
+    /// Below tmux 3.7 the pane carries a pipe, which makes it rarer for tmux to
+    /// drop what the program prints right before it ends.
+    /// ``Server/pipe(_:to:)`` replaces that pipe.
+    public nonisolated let pane: Pane
+
+    private let server: Server
+    private var exit: ProgramExit?
+    private var isReleased = false
+
+    /// The first and the longest pause between two reads of the pane's state.
+    private static let firstPause = Duration.milliseconds(10)
+    private static let longestPause = Duration.milliseconds(200)
+    /// How long a program has to end after each signal the scope sends it.
+    static let terminationGrace = Duration.seconds(2)
+
+    init(server: Server, pane: Pane) {
+        self.server = server
+        self.pane = pane
+    }
+
+    /// Waits until the program has ended, and says how.
+    ///
+    /// Only this wait ends when its task is cancelled or the timeout passes:
+    /// the program keeps running, and a later call waits again. Once the
+    /// program has ended every call returns the same answer, also after the
+    /// scope has removed the pane.
+    ///
+    /// - Parameter timeout: how long to wait. Omitted, the wait has no limit.
+    /// - Returns: how the program ended, or `nil` when the timeout passed first.
+    /// - Throws: ``TmuxError/cancelled`` when the waiting task is cancelled, and
+    ///   ``TmuxError/staleServerValue`` when the pane went away before the
+    ///   program's end was read, because tmux no longer holds it.
+    public func wait(timeout: Duration? = nil) async throws(TmuxError) -> ProgramExit? {
+        let clock = ContinuousClock()
+        let deadline = timeout.map { clock.now.advanced(by: $0) }
+        var pause = Self.firstPause
+        while true {
+            if let ended = try await observe() { return ended }
+            var next = pause
+            if let deadline {
+                let remaining = clock.now.duration(to: deadline)
+                guard remaining > .zero else { return nil }
+                next = min(pause, remaining)
+            }
+            do {
+                try await Task.sleep(for: next)
+            } catch {
+                throw .cancelled
+            }
+            pause = min(pause * 2, Self.longestPause)
+        }
+    }
+
+    /// Reads the newest rows the program has printed, scrollback included.
+    ///
+    /// Empty rows at the end are left out. tmux keeps as much scrollback as
+    /// the `history-limit` option allows, and the read is capped at 1 MiB.
+    /// Once the program has ended, the end of what it printed can be missing
+    /// when it exited right after writing, as
+    /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+    /// explains.
+    ///
+    /// - Parameter maximumLines: how many rows to keep, counted from the newest.
+    /// - Returns: the rows, and how many older ones were left out.
+    public func output(maximumLines: Int = 1_000) async throws(TmuxError) -> PaneCapture {
+        try await server.programOutput(pane, maximumLines: maximumLines)
+    }
+
+    /// Asks tmux to send the program a signal, and returns without waiting for
+    /// the program to end. Call ``wait(timeout:)`` to see it end.
+    ///
+    /// The tmux server sends the signal to the process it started in the pane.
+    /// A program that has already ended is left alone.
+    ///
+    /// - Parameter signal: the signal to send. Omitted, it is
+    ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
+    public func terminate(with signal: ProgramSignal = .terminate) async throws(TmuxError) {
+        guard exit == nil else { return }
+        try await server.signalProgram(in: pane, with: signal)
+    }
+
+    /// How the program ended, or `nil` while it runs.
+    private func observe() async throws(TmuxError) -> ProgramExit? {
+        if let exit { return exit }
+        let ended = try await server.programExit(in: pane)
+        exit = ended
+        return ended
+    }
+
+    /// Ends a program that is still running: `SIGTERM`, and `SIGKILL` when it
+    /// has not ended within the grace period.
+    func end() async throws(TmuxError) -> ProgramExit {
+        if let ended = try await observe() { return ended }
+        for signal in [ProgramSignal.terminate, .kill] {
+            try await terminate(with: signal)
+            if let ended = try await wait(timeout: Self.terminationGrace) { return ended }
+        }
+        throw .invocationFailed(reason: "the program was still running after SIGKILL")
+    }
+
+    /// Ends the program if it still runs and removes its pane.
+    ///
+    /// Runs in a task of its own, so a caller that was cancelled still gets its
+    /// pane removed: a cancelled task cannot run the tmux commands this takes.
+    ///
+    /// - Returns: what kept the pane from being removed, or `nil`.
+    func release() async -> TmuxError? {
+        await Task { await self.settle() }.value
+    }
+
+    private func settle() async -> TmuxError? {
+        guard !isReleased else { return nil }
+        isReleased = true
+        var failure: TmuxError?
+        do {
+            _ = try await end()
+        } catch {
+            failure = error
+        }
+        do {
+            try await server.removeProgramPane(pane)
+        } catch {
+            failure = failure ?? error
+        }
+        guard let failure else { return nil }
+        // A pane that is already gone, with or without its daemon, is the
+        // state this was asked for.
+        if failure == .staleServerValue || failure == .serverRestarted { return nil }
+        if await server.hasLostDaemon() { return nil }
+        return failure
+    }
+}
+
+extension Server {
+    // MARK: Running a program
+
+    /// Runs a program to its end in a pane of its own and returns how it ended
+    /// and what it printed.
+    ///
+    /// The arguments reach the program as they are written: tmux executes the
+    /// first one with the rest as its arguments, and no shell reads them. The
+    /// program runs in a new window of `session`, which this call removes
+    /// before it returns or throws. Nothing else in the session is changed.
+    ///
+    /// Cancelling the task ends the program and removes the pane, and the call
+    /// throws ``TmuxError/cancelled``.
+    ///
+    /// The output is what the pane holds once the program has ended, and its
+    /// end can be missing when the program exits right after writing. That was
+    /// seen on every tmux release tested, from 3.3a to 3.8, and more often
+    /// before 3.7: tmux closes a pane's terminal when it collects the program,
+    /// and through 3.6b it
+    /// [looks for output still pending there only on a pane with a pipe](https://github.com/tmux/tmux/blob/3.6b/window.c#L370-L384),
+    /// where
+    /// [3.7 looks on every pane](https://github.com/tmux/tmux/blob/3.7/CHANGES?plain=1#L50).
+    /// Below 3.7 this call opens a pipe on the pane, which makes the loss
+    /// rarer there and does not end it. The exit status and signal are exact.
+    ///
+    /// - Parameters:
+    ///   - arguments: the executable, then its arguments. A name with no
+    ///     slash in it is looked up on the `PATH` of this process, which tmux
+    ///     gives the pane.
+    ///   - session: the session whose new window holds the program.
+    ///   - startDirectory: where the program starts. Omitted, tmux chooses, as
+    ///     it does for a new window. tmux starts the program in the home
+    ///     directory when it cannot enter the one given.
+    ///   - environment: variables set for the program, added to the
+    ///     environment tmux gives the pane. tmux replaces a `PATH` given here
+    ///     with the one this process has.
+    ///   - timeout: how long the program may run. When it passes, the program
+    ///     is sent `SIGTERM`, then `SIGKILL` if it is still running two seconds
+    ///     later, and the result says so. Omitted, there is no limit.
+    ///   - maximumOutputLines: how many rows of output to return, counted from
+    ///     the newest.
+    /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
+    ///   before any pane is created when the daemon is older than this needs.
+    public func runProgram(
+        _ arguments: [String],
+        in session: Session,
+        startDirectory: String? = nil,
+        environment: [String: String] = [:],
+        timeout: Duration? = nil,
+        maximumOutputLines: Int = 1_000
+    ) async throws(TmuxError) -> ProgramResult {
+        guard maximumOutputLines > 0 else {
+            throw .invocationFailed(reason: "a bounded capture needs at least one line")
+        }
+        let program = try await startProgram(
+            arguments, in: session, startDirectory: startDirectory, environment: environment)
+        let outcome: Result<ProgramResult, TmuxError>
+        do {
+            let finished = try await program.wait(timeout: timeout)
+            let exit: ProgramExit
+            if let finished { exit = finished } else { exit = try await program.end() }
+            let output = try await program.output(maximumLines: maximumOutputLines)
+            outcome = .success(
+                ProgramResult(exit: exit, timedOut: finished == nil, output: output))
+        } catch {
+            outcome = .failure(error)
+        }
+        let cleanup = await program.release()
+        let result = try outcome.get()
+        if let cleanup { throw cleanup }
+        return result
+    }
+
+    /// Starts a program in a pane of its own and runs `body` with it.
+    ///
+    /// The arguments reach the program as they are written, as for
+    /// ``runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``.
+    /// The scope owns the program. When `body` returns or throws, a program
+    /// that is still running is sent `SIGTERM`, then `SIGKILL` if it has not
+    /// ended two seconds later, and its pane is removed before this call
+    /// returns. Cancelling the task that called this does the same once `body`
+    /// has thrown, which a suspended ``Program/wait(timeout:)`` does at once.
+    ///
+    /// An error `body` throws is rethrown as it is. An error from removing the
+    /// pane is thrown only when `body` returned.
+    ///
+    /// - Parameters:
+    ///   - arguments: the executable, then its arguments.
+    ///   - session: the session whose new window holds the program.
+    ///   - startDirectory: where the program starts.
+    ///   - environment: variables set for the program.
+    ///   - body: the work to do while the program runs.
+    /// - Returns: whatever `body` returned.
+    /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
+    ///   before any pane is created when the daemon is older than this needs.
+    public func withProgram<Result: Sendable>(
+        _ arguments: [String],
+        in session: Session,
+        startDirectory: String? = nil,
+        environment: [String: String] = [:],
+        _ body: @escaping @Sendable (Program) async throws -> Result
+    ) async throws -> Result {
+        let program = try await startProgram(
+            arguments, in: session, startDirectory: startDirectory, environment: environment)
+        let result: Result
+        do {
+            result = try await body(program)
+        } catch {
+            // The body's error is the one the caller asked about, so a failed
+            // cleanup after it does not replace it.
+            _ = await program.release()
+            throw error
+        }
+        if let cleanup = await program.release() { throw cleanup }
+        return result
+    }
+
+    /// Creates the pane and starts the program in it.
+    ///
+    /// The two steps run in a task of their own. A tmux client that is stopped
+    /// by cancellation can leave the window it asked for behind with nothing
+    /// holding its ID, so the steps finish, and a caller that was cancelled
+    /// meanwhile gets the pane removed.
+    func startProgram(
+        _ arguments: [String],
+        in session: Session,
+        startDirectory: String?,
+        environment: [String: String]
+    ) async throws(TmuxError) -> Program {
+        let checked = try await versionCheck().version
+        try TmuxFeature.programArguments.require(checked)
+        try TmuxFeature.ownedProgram.require(checked)
+        var launch = try environmentFlags(environment)
+        if let startDirectory { launch += ["-c", tmuxLiteralArgument(startDirectory)] }
+        launch += ["--"] + (try Self.programCommand(arguments))
+        let pipingOutput = Self.needsOutputPipe(checked.version)
+
+        let server = self
+        let started = await Task {
+            await server.acquiredProgram(launch, pipingOutput: pipingOutput, in: session)
+        }.value
+        let program = try started.get()
+        guard !Task.isCancelled else {
+            _ = await program.release()
+            throw .cancelled
+        }
+        return program
+    }
+
+    /// Whether tmux `release` looks for a program's pending output only on a
+    /// pane with a pipe.
+    ///
+    /// Before 3.7 tmux closes the terminal of a pane without a pipe as soon as
+    /// it has collected the program, whatever is still pending there. From 3.7
+    /// it looks for pending output on every pane. A pipe makes the loss of a
+    /// program's last output rarer on the older releases and does not end it:
+    /// the loss is seen on every release.
+    static func needsOutputPipe(_ release: TmuxVersion) -> Bool {
+        release < TmuxVersion(major: 3, minor: 7)
+    }
+
+    private func acquiredProgram(
+        _ launch: [String],
+        pipingOutput: Bool,
+        in session: Session
+    ) async -> Result<Program, TmuxError> {
+        do {
+            return .success(
+                try await acquireProgram(launch, pipingOutput: pipingOutput, in: session))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// - Parameters:
+    ///   - launch: what follows the target in `respawn-pane`: its flags, `--`
+    ///     and the program.
+    ///   - pipingOutput: whether to give the pane a pipe that discards what it
+    ///     is sent, for a release that looks for a program's last output only
+    ///     on a pane with one.
+    private func acquireProgram(
+        _ launch: [String],
+        pipingOutput: Bool,
+        in session: Session
+    ) async throws(TmuxError) -> Program {
+        // The pane starts with a program that only waits. `remain-on-exit` has
+        // to be on before the real program can end, or one that ends at once
+        // takes the pane and its exit status with it.
+        let created = try await runProgramCommands(
+            [
+                [
+                    "new-window", "-d", "-P", "-F", Pane.projection.template,
+                    "-t", session.id.rawValue, "--", "sleep", "2147483647",
+                ]
+            ],
+            fencedBy: .session(session))
+        guard created.isSuccess else {
+            throw .invocationFailed(reason: created.errorText)
+        }
+        let rows: [FormatRow]
+        do {
+            rows = try Pane.projection.decode(created.standardOutput)
+        } catch {
+            throw .decodingFailed(error)
+        }
+        guard rows.count == 1 else {
+            throw .invocationFailed(reason: "tmux printed \(rows.count) panes")
+        }
+        let pane = Pane(row: rows[0], endpoint: endpoint)
+        let program = Program(server: self, pane: pane)
+
+        let id = pane.id.rawValue
+        var commands = [
+            ["set-option", "-p", "-t", id, "remain-on-exit", "on"],
+            // tmux writes a line into a dead pane by default, below the
+            // program's output; the output is returned as printed.
+            ["set-option", "-p", "-t", id, "remain-on-exit-format", ""],
+        ]
+        if pipingOutput {
+            commands.append(["pipe-pane", "-t", id, "exec cat >/dev/null"])
+        }
+        commands.append(["respawn-pane", "-k", "-t", id] + launch)
+        let failure: TmuxError
+        do {
+            let launched = try await runProgramCommands(commands, fencedBy: .pane(pane))
+            guard !launched.isSuccess else { return program }
+            failure = .invocationFailed(reason: launched.errorText)
+        } catch {
+            failure = error
+        }
+        // The program never started, so the pane holds nothing worth keeping
+        // and the reason it did not start is the error to report.
+        _ = await program.release()
+        throw failure
+    }
+
+    /// The argument vector tmux is given for `arguments`.
+    ///
+    /// tmux executes two or more arguments directly, and hands a single one to
+    /// the default shell as a command line. A program with no arguments
+    /// therefore runs through `sh`, which replaces itself with the program and
+    /// reads nothing but its name.
+    static func programCommand(_ arguments: [String]) throws(TmuxError) -> [String] {
+        guard let executable = arguments.first, !executable.isEmpty else {
+            throw .invocationFailed(reason: "a program needs an executable")
+        }
+        guard arguments.allSatisfy({ !$0.contains("\0") }) else {
+            throw .invocationFailed(reason: "a program argument cannot contain a NUL byte")
+        }
+        guard arguments.count == 1 else { return arguments }
+        return ["/bin/sh", "-c", soleArgumentScript, "sh", executable]
+    }
+
+    /// Replaces the shell with the program named by `$1`.
+    ///
+    /// `exec` reads a name that starts with `-` as an option, so such a name
+    /// is looked up first and executed by its path.
+    private static let soleArgumentScript = """
+        case "$1" in
+        -*)
+            p=$(command -v -- "$1" && printf .) || exit 127
+            p=${p%.}
+            p=${p%?}
+            case "$p" in -*) p=./$p;; esac
+            exec "$p"
+            ;;
+        *) exec "$@";;
+        esac
+        """
+
+    /// How the program in `pane` ended, or `nil` while it runs.
+    fileprivate func programExit(in pane: Pane) async throws(TmuxError) -> ProgramExit? {
+        let separator = String(FormatProjection.separator)
+        let reply = try await runProgramCommands(
+            [
+                [
+                    "display-message", "-p", "-t", pane.id.rawValue,
+                    "#{pane_dead_status}\(separator)#{pane_dead_signal}",
+                ]
+            ],
+            fencedBy: .pane(pane))
+        guard reply.isSuccess else {
+            throw .commandFailed(
+                command: "display-message", exitCode: reply.exitCode, reason: reply.errorText)
+        }
+        var text = reply.text
+        if text.hasSuffix("\n") { text.removeLast() }
+        let fields = text.components(separatedBy: separator)
+        guard fields.count == 2 else {
+            throw .invocationFailed(reason: "tmux returned an invalid program state")
+        }
+        // Both are empty until tmux has collected the program, also when the
+        // pane already reads as dead because the program closed its terminal.
+        if fields[0].isEmpty, fields[1].isEmpty { return nil }
+        guard let ended = ProgramExit(status: fields[0], signal: fields[1]) else {
+            throw .invocationFailed(reason: "tmux reported an unreadable program exit")
+        }
+        return ended
+    }
+
+    /// Has the tmux server signal the process it started in `pane`.
+    ///
+    /// The server expands the pane's process ID and runs `kill` itself, so the
+    /// number is read where it means something. tmux gives a process ID no
+    /// meaning once it has collected the program, so nothing is sent then.
+    fileprivate func signalProgram(
+        in pane: Pane,
+        with signal: ProgramSignal
+    ) async throws(TmuxError) {
+        guard signal.number > 0 else {
+            throw .invocationFailed(reason: "a signal number is positive")
+        }
+        let collected = "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}"
+        let script = "#{?\(collected),:,kill -\(signal.number) #{pane_pid}} 2>/dev/null; :"
+        let reply = try await runProgramCommands(
+            [["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]],
+            fencedBy: .pane(pane))
+        guard reply.isSuccess else {
+            throw .invocationFailed(reason: reply.errorText)
+        }
+    }
+
+    /// The newest rows of `pane`, without the empty rows at the end.
+    fileprivate func programOutput(
+        _ pane: Pane,
+        maximumLines: Int
+    ) async throws(TmuxError) -> PaneCapture {
+        guard maximumLines > 0, maximumLines <= Int(Int32.max) else {
+            throw .invocationFailed(reason: "a bounded capture needs at least one line")
+        }
+        // One invocation reads the scrollback's length and the rows, so the
+        // count of rows left out belongs to the rows returned.
+        let id = pane.id.rawValue
+        let reply = try await runProgramCommands(
+            [
+                ["display-message", "-p", "-t", id, "#{history_size}"],
+                ["capture-pane", "-p", "-t", id, "-S", "-\(maximumLines)", "-E", "-"],
+            ],
+            fencedBy: .pane(pane),
+            perStreamOutputLimit: Self.captureOutputByteLimit)
+        guard reply.isSuccess else {
+            throw .commandFailed(
+                command: "capture-pane", exitCode: reply.exitCode, reason: reply.errorText)
+        }
+        var text = reply.text
+        if text.hasSuffix("\n") { text.removeLast() }
+        var rows = text.components(separatedBy: "\n")
+        guard let historySize = Int(rows.removeFirst()), historySize >= 0 else {
+            throw .invocationFailed(reason: "tmux returned an invalid scrollback size")
+        }
+        while rows.last?.isEmpty == true { rows.removeLast() }
+        let kept = rows.suffix(maximumLines)
+        let unread = max(0, historySize - maximumLines)
+        return PaneCapture(lines: Array(kept), droppedLines: unread + rows.count - kept.count)
+    }
+
+    /// Removes the pane a program ran in, and with it the window made for it.
+    fileprivate func removeProgramPane(_ pane: Pane) async throws(TmuxError) {
+        let reply = try await runProgramCommands(
+            [["kill-pane", "-t", pane.id.rawValue]], fencedBy: .pane(pane))
+        guard reply.isSuccess else {
+            throw .invocationFailed(reason: reply.errorText)
+        }
+    }
+
+    /// Runs commands as the arguments of one tmux client of its own, behind
+    /// two fences: one refuses a daemon that is not the one `value` was read
+    /// from, and one a target that is gone.
+    ///
+    /// A guarded request spells its command as a string for tmux to parse
+    /// again, which cannot carry every argument a program can be given. Here
+    /// each argument is one argument of the tmux client, so only a trailing
+    /// `;` needs spelling. A fence that fails runs a command tmux does not
+    /// know, which ends the list before anything after it runs.
+    private func runProgramCommands(
+        _ commands: [[String]],
+        fencedBy value: GuardedValue,
+        perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
+    ) async throws(TmuxError) -> TmuxReply {
+        let incarnation = try expectedIncarnation([value.incarnation])
+        guard let target = value.targetGuard else {
+            preconditionFailure("a program command is fenced by a session or a pane")
+        }
+        let nonce =
+            "libtmux-program-"
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let restarted = "\(nonce)-restarted"
+        let stale = "\(nonce)-stale"
+        var batch = [
+            "-F", GuardedRequest.incarnationCondition(incarnation).text, "", restarted, ";",
+            "if-shell", "-F", "-t", target.target, target.condition.text, "", stale,
+        ]
+        for command in commands {
+            batch.append(";")
+            batch += command.map(tmuxArgumentData)
+        }
+        let reply = try await runIsolated(
+            TmuxCommand("if-shell", batch), perStreamOutputLimit: perStreamOutputLimit)
+        let refusals = reply.errorText.split(separator: "\n")
+        if refusals.contains("unknown command: \(restarted)") { throw .serverRestarted }
+        if refusals.contains("unknown command: \(stale)") { throw .staleServerValue }
+        return reply
+    }
+}

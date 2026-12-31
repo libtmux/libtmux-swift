@@ -123,6 +123,15 @@ command explains itself on standard error — so
 - ``Server/wait(for:)``
 - ``Server/signal(_:)``
 
+### Running a program
+
+- ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+- ``Server/withProgram(_:in:startDirectory:environment:_:)``
+- ``Program``
+- ``ProgramResult``
+- ``ProgramExit``
+- ``ProgramSignal``
+
 ### Reading a field nothing models
 
 - ``Server/format(_:)``

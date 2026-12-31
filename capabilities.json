@@ -129,6 +129,85 @@
       "name" : "JSON layouts",
       "since" : "3.8",
       "summary" : "Apply a layout in the JSON form that tmux reports."
+    },
+    {
+      "apis" : [
+        "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
+        "Server.withProgram(_:in:startDirectory:environment:_:)"
+      ],
+      "commands" : [
+        {
+          "command" : "respawn-pane",
+          "flags" : [
+            "-k"
+          ]
+        }
+      ],
+      "error" : "TmuxError.unsupportedTmuxVersion(reported:required:operation:)",
+      "handling" : "refuse",
+      "id" : "program-argv",
+      "name" : "Literal program arguments",
+      "since" : "3.3a",
+      "summary" : "Start a program in a pane from an executable and arguments no shell reads."
+    },
+    {
+      "apis" : [
+        "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
+        "Server.withProgram(_:in:startDirectory:environment:_:)",
+        "Program.wait(timeout:)",
+        "Program.output(maximumLines:)",
+        "Program.terminate(with:)"
+      ],
+      "commands" : [
+        {
+          "command" : "new-window"
+        },
+        {
+          "command" : "set-option",
+          "flags" : [
+            "-p"
+          ]
+        },
+        {
+          "command" : "pipe-pane"
+        },
+        {
+          "command" : "respawn-pane",
+          "flags" : [
+            "-k"
+          ]
+        },
+        {
+          "command" : "display-message",
+          "flags" : [
+            "-p"
+          ]
+        },
+        {
+          "command" : "capture-pane",
+          "flags" : [
+            "-p",
+            "-S",
+            "-E"
+          ]
+        },
+        {
+          "command" : "run-shell",
+          "flags" : [
+            "-b",
+            "-t"
+          ]
+        },
+        {
+          "command" : "kill-pane"
+        }
+      ],
+      "error" : "TmuxError.unsupportedTmuxVersion(reported:required:operation:)",
+      "handling" : "refuse",
+      "id" : "program-owned",
+      "name" : "Owned programs",
+      "since" : "3.3a",
+      "summary" : "Run a program in a pane the call creates until it ends, report its exit status or signal and a bounded part of its output, end it on request, and remove the pane."
     }
   ],
   "floor" : {

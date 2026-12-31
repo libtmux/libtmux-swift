@@ -18,6 +18,17 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)`
+  runs a program from its arguments in a pane of its own, with no shell reading
+  them, and returns a `ProgramResult`: the `ProgramExit` status or
+  `ProgramSignal` it ended with and the newest rows it printed.
+  `Server.withProgram(_:in:startDirectory:environment:_:)` hands a scope the
+  running `Program` to wait on, read and end. Both remove the pane when they
+  return, throw or are cancelled, and both work from tmux 3.3a. The end of the
+  output can be missing when the program exits right after writing. (#142)
+
 ## [0.1.2-alpha.2] - 2026-12-06
 
 ### Development

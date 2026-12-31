@@ -1,0 +1,558 @@
+import Foundation
+import Testing
+import TmuxFixture
+
+@testable import LibTmux
+
+#if canImport(Darwin)
+    import Darwin
+#else
+    import Glibc
+#endif
+
+// MARK: - Rules that need no tmux
+
+@Suite("owned programs: rules")
+struct ProgramRuleTests {
+    @Test("a signal is read as the number Linux prints and the name macOS and the BSDs print")
+    func signalSpellings() {
+        #expect(ProgramSignal(reported: "15") == .terminate)
+        #expect(ProgramSignal(reported: "term") == .terminate)
+        #expect(ProgramSignal(reported: "TERM") == .terminate)
+        #expect(ProgramSignal(reported: "SIGTERM") == .terminate)
+        #expect(ProgramSignal(reported: "kill") == .kill)
+        #expect(ProgramSignal(reported: "hup") == .hangUp)
+        #expect(ProgramSignal(reported: "int") == .interrupt)
+        #expect(ProgramSignal(reported: "64") == ProgramSignal(number: 64))
+        for unreadable in ["", "0", "-1", "nonsense", "15 term"] {
+            #expect(ProgramSignal(reported: unreadable) == nil, Comment(rawValue: unreadable))
+        }
+        #expect("\(ProgramSignal.terminate)" == "SIGTERM")
+        #expect("\(ProgramSignal(number: 64))" == "signal 64")
+    }
+
+    @Test("an exit is a status or a signal, and neither while tmux has not collected the program")
+    func exitFields() {
+        #expect(ProgramExit(status: "7", signal: "") == .exited(status: 7))
+        #expect(ProgramExit(status: "0", signal: "")?.isSuccess == true)
+        #expect(ProgramExit(status: "", signal: "9") == .signalled(.kill))
+        #expect(ProgramExit(status: "", signal: "term") == .signalled(.terminate))
+        #expect(ProgramExit(status: "", signal: "") == nil)
+        #expect(ProgramExit(status: "", signal: "nonsense") == nil)
+    }
+
+    @Test("two or more arguments go to tmux as they are, and one goes through sh")
+    func argumentVector() throws {
+        #expect(try Server.programCommand(["printf", "%s", ""]) == ["printf", "%s", ""])
+        let sole = try Server.programCommand(["top"])
+        #expect(sole.prefix(2) == ["/bin/sh", "-c"])
+        #expect(sole.suffix(2) == ["sh", "top"])
+        for invalid in [[], [""], ["", "x"], ["a\0b"], ["a", "b\0"]] {
+            #expect(throws: TmuxError.self) { try Server.programCommand(invalid) }
+        }
+    }
+
+    @Test("the shell that runs a lone argument executes a name that starts with a dash")
+    func dashedName() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("libtmux-program-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let program = directory.appendingPathComponent("-dashed")
+        try "#!/bin/sh\necho ran\nexit 5\n".write(to: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: program.path)
+
+        // `env` sets the PATH the name is found on, and then runs the same
+        // arguments tmux is given. `/bin/sh` is bash on macOS and on several
+        // Linux distributions, and bash reads a dash after `exec` as an
+        // option, so the script also runs under bash where there is one.
+        let path = "PATH=\(directory.path):/usr/bin:/bin"
+        let shells = ["/bin/sh", "/bin/bash"].filter {
+            FileManager.default.isExecutableFile(atPath: $0)
+        }
+        #expect(shells.first == "/bin/sh")
+        for shell in shells {
+            let found = try #require(
+                spawnCapturing(
+                    "/usr/bin/env",
+                    [path, shell] + (try Server.programCommand(["-dashed"])).dropFirst()))
+            #expect(found.status == 5, "\(shell)")
+            #expect(found.output == "ran\n", "\(shell)")
+            let missing = try #require(
+                spawnCapturing(
+                    "/usr/bin/env",
+                    [path, shell] + (try Server.programCommand(["-absent"])).dropFirst()))
+            #expect(missing.status == 127, "\(shell)")
+        }
+    }
+
+    @Test("the gates read the releases the capability table gives")
+    func gatesReadTheTable() throws {
+        let table = Support.Capabilities.self
+        #expect(TmuxFeature.programArguments.minimum == table.capability("program-argv").minimum)
+        #expect(TmuxFeature.ownedProgram.minimum == table.capability("program-owned").minimum)
+        let older = ServerVersion(
+            token: "3.2a", version: try #require(TmuxVersion(parsing: "3.2a")))
+        for feature in [TmuxFeature.programArguments, .ownedProgram] {
+            #expect(
+                throws: TmuxError.unsupportedTmuxVersion(
+                    reported: "3.2a", required: "\(feature.minimum)", operation: feature.operation)
+            ) { try feature.require(older) }
+            try feature.require(Support.Versions.requireCore("\(feature.minimum)"))
+        }
+    }
+
+    @Test("a release below 3.7 gets a pipe on the program's pane, and a newer one does not")
+    func outputPipe() throws {
+        for release in ["3.3a", "3.4", "3.5a", "3.6b", "next-3.7", "3.7-rc"] {
+            #expect(
+                Server.needsOutputPipe(try #require(TmuxVersion(parsing: release))),
+                Comment(rawValue: release))
+        }
+        for release in ["3.7", "3.7a", "3.8", "next-3.9"] {
+            #expect(
+                !Server.needsOutputPipe(try #require(TmuxVersion(parsing: release))),
+                Comment(rawValue: release))
+        }
+    }
+}
+
+// MARK: - Refusal before anything is created
+
+@Suite("owned programs: refusal")
+struct ProgramRefusalTests {
+    private func scripted(_ transport: VersionScript) throws -> Server {
+        Server(
+            endpoint: try Endpoint(
+                socketPath:
+                    "/tmp/libtmux-swift-test/program-script-\(UUID().uuidString.prefix(8))/socket"),
+            tmuxExecutable: "/usr/bin/tmux", transport: transport, checkingVersions: true)
+    }
+
+    /// A session of the scripted daemon, which the refusal never gets to read.
+    private func session(of server: Server) -> Session {
+        Session(
+            id: "$0", name: "anchor", windowCount: 1, isAttached: false, createdAt: 0,
+            incarnation: ServerIncarnation(
+                endpoint: server.endpoint, socketPath: "/tmp/libtmux-swift-test/unused",
+                processID: 1, startedAt: 0))
+    }
+
+    private func refusal(_ operation: () async throws -> Void) async -> TmuxError? {
+        do {
+            try await operation()
+            return nil
+        } catch {
+            return error as? TmuxError
+        }
+    }
+
+    @Test("a daemon below the floor is refused by the version check and gets no pane")
+    func belowTheFloor() async throws {
+        let transport = VersionScript(daemon: "3.2a", executable: "3.7")
+        let server = try scripted(transport)
+        let session = session(of: server)
+        let expected = TmuxError.unsupportedTmuxVersion(
+            reported: "3.2a", required: "3.3a", operation: "any command")
+
+        #expect(
+            await refusal { _ = try await server.runProgram(["true"], in: session) } == expected)
+        #expect(
+            await refusal {
+                try await server.withProgram(["sleep", "600"], in: session) { _ in }
+            } == expected)
+
+        // Only the question about the daemon's release went out.
+        let calls = await transport.calls
+        #expect(!calls.isEmpty)
+        #expect(calls.allSatisfy { $0.contains("run-shell") && $0.contains("-C") })
+        for command in ["new-window", "set-option", "pipe-pane", "respawn-pane", "kill-pane"] {
+            #expect(!(await transport.ran(command)), Comment(rawValue: command))
+            #expect(!calls.contains { $0.contains(command) }, Comment(rawValue: command))
+        }
+    }
+
+    @Test("a release below what a program needs is refused by the gate before any command")
+    func belowTheCapability() async throws {
+        let transport = VersionScript(daemon: "3.2a", executable: "3.7")
+        let server = try scripted(transport)
+        let session = session(of: server)
+        // The version check has an answer already, so only the gate is left to
+        // refuse the release.
+        await server.presumeSupported(
+            ServerVersion(token: "3.2a", version: try #require(TmuxVersion(parsing: "3.2a"))))
+
+        let refused = await refusal { _ = try await server.runProgram(["true"], in: session) }
+        #expect(
+            refused
+                == .unsupportedTmuxVersion(
+                    reported: "3.2a", required: "3.3a",
+                    operation: TmuxFeature.programArguments.operation))
+        #expect(await transport.calls.isEmpty)
+        #expect(!(await transport.ran("new-window")))
+    }
+}
+
+// MARK: - Against a real tmux
+
+@Suite("owned programs", .timeLimit(.minutes(5)))
+struct ProgramTests {
+    private func bootstrap(_ server: Server) async throws -> Session {
+        try #require(try await server.session(named: "bootstrap"))
+    }
+
+    private func scratchDirectory(named name: String = "d") throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("libtmux-program-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func removeScratch(_ directory: URL) {
+        try? FileManager.default.removeItem(at: directory.deletingLastPathComponent())
+    }
+
+    /// Writes an executable that exits 5.
+    private func writeExecutable(at url: URL) throws {
+        try "#!/bin/sh\nexit 5\n".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    private func isRunning(_ processID: Int32) -> Bool {
+        kill(processID, 0) == 0
+    }
+
+    /// A program that writes its arguments to `file`, each in brackets on a
+    /// row of its own.
+    ///
+    /// tmux can drop what a program writes to its pane right before it exits,
+    /// on every release, so a case about arguments reads them from a file.
+    private static func recordArguments(to file: URL) -> [String] {
+        ["/bin/sh", "-c", #"out=$1; shift; printf '[%s]\n' "$@" > "$out""#, "sh", file.path]
+    }
+
+    /// Prints 1 to 300, then stays until the file named by its argument
+    /// exists.
+    private static let countThenStay =
+        "i=0; while [ $i -lt 300 ]; do i=$((i+1)); echo $i; done; "
+        + #"while [ ! -e "$1" ]; do sleep 0.05; done"#
+
+    @Test("a program that exits 7 reports 7")
+    func exitStatus() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let result = try await server.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(!result.exit.isSuccess)
+            #expect(!result.timedOut)
+            let succeeded = try await server.runProgram(["/bin/sh", "-c", "exit 0"], in: session)
+            #expect(succeeded.exit.isSuccess)
+        }
+    }
+
+    @Test("a program ended by a signal reports the signal")
+    func signal() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            // The program signals itself, so nothing here ends it.
+            let own = try await server.runProgram(["/bin/sh", "-c", "kill -HUP $$"], in: session)
+            #expect(own.exit == .signalled(.hangUp))
+            #expect(!own.timedOut)
+
+            let asked = try await server.withProgram(["sleep", "600"], in: session) { program in
+                try await program.terminate()
+                return try await program.wait(timeout: .seconds(30))
+            }
+            #expect(asked == .signalled(.terminate))
+        }
+    }
+
+    @Test("a program that ended before it was first read is still observed")
+    func immediateExit() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let exit = try await server.withProgram(["/bin/sh", "-c", "exit 3"], in: session) {
+                program in
+                // Long past the program's end before anything reads it.
+                try await Task.sleep(for: .milliseconds(500))
+                let first = try await program.wait()
+                // The answer is kept, so asking again does not need the pane.
+                #expect(try await program.wait(timeout: .zero) == first)
+                return first
+            }
+            #expect(exit == .exited(status: 3))
+        }
+    }
+
+    @Test("below tmux 3.7 the program's pane has a pipe")
+    func outputPipe() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let piped = try await server.withProgram(["sleep", "600"], in: session) { program in
+                try await server.format("#{pane_pipe}", addressing: program.pane.id.rawValue)
+            }
+            #expect(piped == (laneAtLeast(3, 7) ? "0" : "1"))
+        }
+    }
+
+    @Test("the pane is removed and the session that was there stays")
+    func cleanup() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let before = try await server.panes().map(\.id)
+
+            let held = try await server.withProgram(["sleep", "600"], in: session) { program in
+                let listed = try await server.panes().map(\.id)
+                #expect(listed.contains(program.pane.id))
+                #expect(program.pane.incarnation == session.incarnation)
+                return program.pane
+            }
+            #expect(!before.contains(held.id))
+            #expect(try await server.pane(held.id) == nil)
+
+            _ = try await server.runProgram(["/bin/sh", "-c", "exit 1"], in: session)
+            struct Stop: Error {}
+            await #expect(throws: Stop.self) {
+                try await server.withProgram(["sleep", "600"], in: session) { _ in throw Stop() }
+            }
+
+            #expect(try await server.panes().map(\.id) == before)
+            let after = try #require(try await server.session(session.id))
+            #expect(after.name == "bootstrap")
+            #expect(after.windowCount == session.windowCount)
+            #expect(try await server.sessions().map(\.id) == [session.id])
+        }
+    }
+
+    @Test("arguments reach the program as they are written")
+    func literalArguments() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let arguments = [
+                "a b", "$HOME", "", "x;", ";", "%Y", "#{pane_id}", "it's", "-n", "back\\slash",
+                "\"quoted\"", "*", "two\nrows",
+            ]
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("arguments")
+            let result = try await server.runProgram(
+                Self.recordArguments(to: record) + arguments, in: session)
+            #expect(result.exit == .exited(status: 0))
+            #expect(
+                try String(contentsOf: record, encoding: .utf8)
+                    == arguments.map { "[\($0)]\n" }.joined())
+        }
+    }
+
+    @Test("a program with no arguments is executed by its name, not read by a shell")
+    func soleArgument() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            // A name a shell would read as two commands and an expansion.
+            let spaced = directory.appendingPathComponent("one $HOME;exit 9")
+            try writeExecutable(at: spaced)
+
+            let byPath = try await server.runProgram([spaced.path], in: session)
+            #expect(byPath.exit == .exited(status: 5))
+
+            // Found on PATH with nothing after it.
+            let byName = try await server.runProgram(["true"], in: session)
+            #expect(byName.exit == .exited(status: 0))
+
+            let missing = try await server.runProgram(
+                [directory.appendingPathComponent("absent").path], in: session)
+            #expect(missing.exit == .exited(status: 127))
+        }
+    }
+
+    @Test("the program starts in the directory and with the variables it was given")
+    func directoryAndEnvironment() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            // tmux expands a format in a start directory, and would here.
+            let directory = try scratchDirectory(named: "in #{pane_id} x")
+            defer { removeScratch(directory) }
+            let marker = directory.appendingPathComponent("marker")
+
+            // The file is named by no directory, so it lands where the program
+            // started.
+            let result = try await server.runProgram(
+                ["/bin/sh", "-c", #"printf '%s|%s\n' "$FIRST" "$SECOND" > marker"#],
+                in: session, startDirectory: directory.path,
+                environment: ["FIRST": "x y", "SECOND": "#{pane_id};"])
+            #expect(result.exit == .exited(status: 0))
+            #expect(try String(contentsOf: marker, encoding: .utf8) == "x y|#{pane_id};\n")
+        }
+    }
+
+    @Test("output is bounded to the newest rows and says how many it left out")
+    func boundedOutput() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let gate = directory.appendingPathComponent("gate")
+            let count = ["/bin/sh", "-c", Self.countThenStay, "sh", gate.path]
+            let newest = (291...300).map(String.init)
+
+            // The scope reads while the program is still there.
+            try await server.withProgram(count, in: session) { program in
+                #expect(
+                    try await waitUntil {
+                        try await program.output(maximumLines: 10).lines == newest
+                    })
+                #expect(try await program.output(maximumLines: 10).droppedLines == 290)
+                let whole = try await program.output()
+                #expect(whole.lines == (1...300).map(String.init))
+                #expect(whole.droppedLines == 0)
+                await #expect(throws: TmuxError.self) {
+                    try await program.output(maximumLines: 0)
+                }
+            }
+
+            // The run reads after the program has ended, so the program stays
+            // until its last row is on the screen and only then goes.
+            let before = try await server.panes().map(\.id)
+            async let finished = server.runProgram(count, in: session, maximumOutputLines: 10)
+            #expect(
+                try await waitUntil {
+                    let panes = try await server.panes()
+                    guard let pane = panes.first(where: { !before.contains($0.id) }) else {
+                        return false
+                    }
+                    return try await server.capture(pane).contains("300")
+                })
+            try Data().write(to: gate)
+            let result = try await finished
+            #expect(result.exit == .exited(status: 0))
+            #expect(result.output.lines == newest)
+            #expect(result.output.droppedLines == 290)
+
+            await #expect(throws: TmuxError.self) {
+                try await server.runProgram(count, in: session, maximumOutputLines: 0)
+            }
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
+        }
+    }
+
+    @Test("a program that outlives its timeout is ended and the result says so")
+    func timeout() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let result = try await server.runProgram(
+                ["sleep", "600"], in: session, timeout: .milliseconds(500))
+            #expect(result.timedOut)
+            #expect(result.exit == .signalled(.terminate))
+        }
+    }
+
+    @Test("a program that ignores SIGTERM is ended with SIGKILL")
+    func ignoredTermination() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let result = try await server.runProgram(
+                ["/bin/sh", "-c", "trap '' TERM; while :; do sleep 1; done"],
+                in: session, timeout: .milliseconds(500))
+            #expect(result.timedOut)
+            #expect(result.exit == .signalled(.kill))
+        }
+    }
+
+    @Test("cancelling the owning task ends the program and removes the pane")
+    func ownerCancellation() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("pid").path
+            let (started, announce) = AsyncStream<Pane>.makeStream()
+
+            let owner = Task {
+                try await server.withProgram(
+                    ["/bin/sh", "-c", #"echo $$ > "$1"; exec sleep 600"#, "sh", record],
+                    in: session
+                ) { program in
+                    announce.yield(program.pane)
+                    return try await program.wait()
+                }
+            }
+            var panes = started.makeAsyncIterator()
+            let pane = try #require(await panes.next())
+            // The record ends in a newline once the whole number is in it.
+            #expect(
+                try await waitUntil {
+                    (try? String(contentsOfFile: record, encoding: .utf8))?.hasSuffix("\n") == true
+                })
+            let text = try String(contentsOfFile: record, encoding: .utf8)
+            let processID = try #require(
+                Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            #expect(isRunning(processID))
+
+            owner.cancel()
+            await #expect(throws: TmuxError.cancelled) { try await owner.value }
+
+            // Settled before the scope returned: nothing is left to wait for.
+            #expect(!isRunning(processID))
+            #expect(try await server.pane(pane.id) == nil)
+            #expect(try await server.sessions().map(\.id) == [session.id])
+        }
+    }
+
+    @Test("cancelling a wait leaves the program running for its owner")
+    func waitCancellation() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let exit = try await server.withProgram(["sleep", "600"], in: session) { program in
+                let waiter = Task { try await program.wait() }
+                try await Task.sleep(for: .milliseconds(300))
+                waiter.cancel()
+                await #expect(throws: TmuxError.cancelled) { try await waiter.value }
+
+                // The program outlived the wait and still answers its owner.
+                #expect(try await program.wait(timeout: .milliseconds(300)) == nil)
+                #expect(try await server.pane(program.pane.id)?.isDead == false)
+                try await program.terminate()
+                return try await program.wait(timeout: .seconds(30))
+            }
+            #expect(exit == .signalled(.terminate))
+        }
+    }
+
+    @Test("a session that is gone is refused and nothing is created")
+    func staleSession() async throws {
+        try await withTmuxServer { server in
+            let other = try await server.newSession(named: "other")
+            try await server.kill(other)
+            let before = try await server.panes().map(\.id)
+            await #expect(throws: TmuxError.staleServerValue) {
+                try await server.runProgram(["true"], in: other)
+            }
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test(
+        "a connected server runs a program the same way",
+        .enabled(if: laneSupportsControl, "control mode needs tmux 3.7"))
+    func connectedServer() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("arguments")
+            let run = Self.recordArguments(to: record) + ["%Y", "a b", "x;", "two\nrows"]
+            let result = try await server.connected(attachingTo: "bootstrap") { connected, _ in
+                try await connected.runProgram(run, in: session)
+            }
+            #expect(result.exit == .exited(status: 0))
+            #expect(
+                try String(contentsOf: record, encoding: .utf8)
+                    == "[%Y]\n[a b]\n[x;]\n[two\nrows]\n")
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
+        }
+    }
+}
