@@ -662,4 +662,43 @@ struct ProgramTests {
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
         }
     }
+
+    @Test("a pane somebody respawned is no longer the program's, and what runs there is left alone")
+    func respawnedPane() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let record = directory.appendingPathComponent("pid").path
+            let other = directory.appendingPathComponent("other")
+            try "#!/bin/sh\necho $$ > '\(record)'\nexec sleep 600\n"
+                .write(to: other, atomically: true, encoding: .utf8)
+
+            let pane = try await server.withProgram(["sleep", "600"], in: session) { program in
+                // Somebody else puts a program of their own in the pane. tmux
+                // keeps the pane's ID, so only the process tells the two apart.
+                try await server.respawn(program.pane, running: ["/bin/sh", other.path])
+                #expect(try await waitUntil { FileManager.default.fileExists(atPath: record) })
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.wait(timeout: .seconds(1))
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.output(maximumLines: 10)
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.terminate()
+                }
+                return program.pane
+            }
+            // A signal or a removal that went astray has arrived by now, and
+            // the record holds the whole number.
+            try await Task.sleep(for: .milliseconds(500))
+            let processID = try #require(
+                Int32(
+                    try String(contentsOfFile: record, encoding: .utf8)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)))
+            #expect(isRunning(processID))
+            #expect(try await server.pane(pane.id)?.isDead == false)
+        }
+    }
 }

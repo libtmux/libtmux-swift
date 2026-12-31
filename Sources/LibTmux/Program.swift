@@ -132,6 +132,9 @@ public actor Program {
     public nonisolated let pane: Pane
 
     private let server: Server
+    /// The process tmux started for the program. It tells the program's pane
+    /// from the same pane after somebody respawned it.
+    private let processID: Int
     private var exit: ProgramExit?
     private var isReleased = false
 
@@ -141,9 +144,10 @@ public actor Program {
     /// How long a program has to end after each signal the scope sends it.
     static let terminationGrace = Duration.seconds(2)
 
-    init(server: Server, pane: Pane) {
+    init(server: Server, pane: Pane, processID: Int) {
         self.server = server
         self.pane = pane
+        self.processID = processID
     }
 
     /// Waits until the program has ended, and says how.
@@ -156,8 +160,9 @@ public actor Program {
     /// - Parameter timeout: how long to wait. Omitted, the wait has no limit.
     /// - Returns: how the program ended, or `nil` when the timeout passed first.
     /// - Throws: ``TmuxError/cancelled`` when the waiting task is cancelled, and
-    ///   ``TmuxError/staleServerValue`` when the pane went away before the
-    ///   program's end was read, because tmux no longer holds it.
+    ///   ``TmuxError/staleServerValue`` when the pane went away, or somebody
+    ///   respawned it, before the program's end was read, because tmux no
+    ///   longer holds it.
     public func wait(timeout: Duration? = nil) async throws(TmuxError) -> ProgramExit? {
         let clock = ContinuousClock()
         let deadline = timeout.map { clock.now.advanced(by: $0) }
@@ -189,9 +194,10 @@ public actor Program {
     ///
     /// - Parameter maximumLines: how many rows to keep, counted from the newest.
     /// - Returns: the rows, and how many older ones were left out.
-    /// - Throws: ``TmuxError/staleServerValue`` when the pane is gone.
+    /// - Throws: ``TmuxError/staleServerValue`` when the pane is gone or holds
+    ///   what somebody respawned it with.
     public func output(maximumLines: Int = 1_000) async throws(TmuxError) -> PaneCapture {
-        try await server.programOutput(pane, maximumLines: maximumLines)
+        try await server.programOutput(pane, running: processID, maximumLines: maximumLines)
     }
 
     /// Asks tmux to send the program a signal, and returns without waiting for
@@ -202,17 +208,18 @@ public actor Program {
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
-    /// - Throws: ``TmuxError/staleServerValue`` when the pane went away before
-    ///   the program's end was read. No signal is sent then.
+    /// - Throws: ``TmuxError/staleServerValue`` when the pane went away, or
+    ///   somebody respawned it, before the program's end was read. No signal
+    ///   is sent then.
     public func terminate(with signal: ProgramSignal = .terminate) async throws(TmuxError) {
         guard exit == nil else { return }
-        try await server.signalProgram(in: pane, with: signal)
+        try await server.signalProgram(in: pane, running: processID, with: signal)
     }
 
     /// How the program ended, or `nil` while it runs.
     private func observe() async throws(TmuxError) -> ProgramExit? {
         if let exit { return exit }
-        let ended = try await server.programExit(in: pane)
+        let ended = try await server.programExit(in: pane, running: processID)
         exit = ended
         return ended
     }
@@ -248,13 +255,14 @@ public actor Program {
             failure = error
         }
         do {
-            try await server.removeProgramPane(pane)
+            try await server.removeProgramPane(pane, running: processID)
         } catch {
             failure = failure ?? error
         }
         guard let failure else { return nil }
         // A pane that is already gone, with or without its daemon, is the
-        // state this was asked for.
+        // state this was asked for. A pane somebody respawned reads as gone
+        // too, and what runs in it now is not the scope's to end or remove.
         if failure == .staleServerValue || failure == .serverRestarted { return nil }
         if await server.hasLostDaemon() { return nil }
         return failure
@@ -434,13 +442,14 @@ extension Server {
         // to be on before the real program can end, or one that ends at once
         // takes the pane and its exit status with it.
         //
-        // tmux prints the pane's ID on a row of its own, ahead of the row that
-        // describes the pane, so a description that cannot be read still
-        // leaves the ID the window is removed by.
+        // tmux prints the pane's ID and process on a row of their own, ahead
+        // of the row that describes the pane, so a description that cannot be
+        // read still leaves what the window is removed by.
         let created = try await runProgramCommands(
             [
                 [
-                    "new-window", "-d", "-P", "-F", "#{pane_id}\n" + Pane.projection.template,
+                    "new-window", "-d", "-P", "-F",
+                    "#{pane_id} #{pane_pid}\n" + Pane.projection.template,
                     "-t", session.id.rawValue, "--", "sleep", "2147483647",
                 ]
             ],
@@ -449,22 +458,26 @@ extension Server {
             throw .invocationFailed(reason: created.errorText)
         }
         let printed = created.standardOutput
-        guard let end = printed.firstIndex(of: UInt8(ascii: "\n")),
-            let id = PaneID(rawValue: String(decoding: printed[..<end], as: UTF8.self))
+        let end = printed.firstIndex(of: UInt8(ascii: "\n")) ?? printed.endIndex
+        let named = String(decoding: printed[..<end], as: UTF8.self).split(separator: " ")
+        guard named.count == 2, let id = PaneID(rawValue: String(named[0])),
+            let waiting = Int(named[1]), waiting > 0
         else {
             throw .invocationFailed(reason: "tmux did not name the pane it created")
         }
+        let placeholder = ProgramFence.pane(id, running: waiting, of: session.incarnation)
         let pane: Pane
         do {
-            pane = try describedPane(Array(printed[(end + 1)...]), as: id)
+            pane = try describedPane(Array(printed[end...].dropFirst()), as: id)
         } catch {
             // Only the program that waits is in the window, and what kept its
             // description from being read is the error to report.
-            _ = await removedProgramPane(id, fencedBy: .pane(id, of: session.incarnation))
+            _ = await removedProgramPane(id, fencedBy: placeholder)
             throw error
         }
-        let program = Program(server: self, pane: pane)
 
+        // The last command reads the process `respawn-pane` started, in the
+        // same invocation, so no other process can be in the pane yet.
         let target = id.rawValue
         let commands = [
             ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
@@ -472,19 +485,30 @@ extension Server {
             // program's output; the output is returned as printed.
             ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
             ["respawn-pane", "-k", "-t", target] + launch,
+            ["display-message", "-p", "-t", target, "#{pane_pid}"],
         ]
-        let failure: TmuxError
+        let launched: TmuxReply
         do {
-            let launched = try await runProgramCommands(commands, fencedBy: .pane(pane))
-            guard !launched.isSuccess else { return program }
-            failure = .invocationFailed(reason: launched.errorText)
+            launched = try await runProgramCommands(commands, fencedBy: placeholder)
         } catch {
-            failure = error
+            _ = await removedProgramPane(id, fencedBy: placeholder)
+            throw error
         }
-        // The program never started, so the pane holds nothing worth keeping
-        // and the reason it did not start is the error to report.
-        _ = await program.release()
-        throw failure
+        guard launched.isSuccess else {
+            // The program never started, so the pane holds nothing worth
+            // keeping and the reason it did not start is the error to report.
+            _ = await removedProgramPane(id, fencedBy: placeholder)
+            throw .invocationFailed(reason: launched.errorText)
+        }
+        var started = launched.text
+        if started.hasSuffix("\n") { started.removeLast() }
+        guard let processID = Int(started), processID > 0 else {
+            // The program started and nothing tells it from another, so only
+            // the pane's ID is left to remove it by.
+            _ = await removedProgramPane(id, fencedBy: .pane(id, of: session.incarnation))
+            throw .invocationFailed(reason: "tmux did not name the process it started")
+        }
+        return Program(server: self, pane: pane, processID: processID)
     }
 
     /// Reads the row `new-window` printed about the pane with this ID.
@@ -540,7 +564,10 @@ extension Server {
         """
 
     /// How the program in `pane` ended, or `nil` while it runs.
-    fileprivate func programExit(in pane: Pane) async throws(TmuxError) -> ProgramExit? {
+    fileprivate func programExit(
+        in pane: Pane,
+        running processID: Int
+    ) async throws(TmuxError) -> ProgramExit? {
         let separator = String(FormatProjection.separator)
         let reply = try await runProgramCommands(
             [
@@ -549,7 +576,7 @@ extension Server {
                     "#{pane_dead_status}\(separator)#{pane_dead_signal}",
                 ]
             ],
-            fencedBy: .pane(pane))
+            fencedBy: .pane(pane, running: processID))
         guard reply.isSuccess else {
             throw .commandFailed(
                 command: "display-message", exitCode: reply.exitCode, reason: reply.errorText)
@@ -576,6 +603,7 @@ extension Server {
     /// meaning once it has collected the program, so nothing is sent then.
     fileprivate func signalProgram(
         in pane: Pane,
+        running processID: Int,
         with signal: ProgramSignal
     ) async throws(TmuxError) {
         guard signal.number > 0 else {
@@ -585,7 +613,7 @@ extension Server {
         let script = "#{?\(collected),:,kill -\(signal.number) #{pane_pid}} 2>/dev/null; :"
         let reply = try await runProgramCommands(
             [["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]],
-            fencedBy: .pane(pane))
+            fencedBy: .pane(pane, running: processID))
         guard reply.isSuccess else {
             throw .invocationFailed(reason: reply.errorText)
         }
@@ -594,6 +622,7 @@ extension Server {
     /// The newest rows of `pane`, without the empty rows at the end.
     fileprivate func programOutput(
         _ pane: Pane,
+        running processID: Int,
         maximumLines: Int
     ) async throws(TmuxError) -> PaneCapture {
         guard maximumLines > 0, maximumLines <= Int(Int32.max) else {
@@ -607,7 +636,7 @@ extension Server {
                 ["display-message", "-p", "-t", id, "#{history_size}"],
                 ["capture-pane", "-p", "-t", id, "-S", "-\(maximumLines)", "-E", "-"],
             ],
-            fencedBy: .pane(pane),
+            fencedBy: .pane(pane, running: processID),
             perStreamOutputLimit: Self.captureOutputByteLimit)
         guard reply.isSuccess else {
             throw .commandFailed(
@@ -626,8 +655,12 @@ extension Server {
     }
 
     /// Removes the pane a program ran in, and with it the window made for it.
-    fileprivate func removeProgramPane(_ pane: Pane) async throws(TmuxError) {
-        if let failure = await removedProgramPane(pane.id, fencedBy: .pane(pane)) {
+    fileprivate func removeProgramPane(
+        _ pane: Pane,
+        running processID: Int
+    ) async throws(TmuxError) {
+        let fence = ProgramFence.pane(pane, running: processID)
+        if let failure = await removedProgramPane(pane.id, fencedBy: fence) {
             throw failure
         }
     }
@@ -647,7 +680,8 @@ extension Server {
     }
 
     /// What a program command is checked against before it runs: the daemon
-    /// its value was read from, and a target that is still there.
+    /// its value was read from, and a target that is still there and still
+    /// holds what the command is meant for.
     private struct ProgramFence {
         let incarnation: ServerIncarnation
         let target: String
@@ -665,8 +699,31 @@ extension Server {
                 condition: .equals("pane_id", id.rawValue))
         }
 
-        static func pane(_ pane: Pane) -> Self {
-            .pane(pane.id, of: pane.incarnation)
+        /// A pane that still holds the process the library started in it.
+        ///
+        /// tmux keeps a pane's ID when somebody respawns the pane, so the ID
+        /// alone would let a command meant for the program reach what
+        /// replaced it. The process ID tells the two apart.
+        ///
+        /// From 3.8 tmux reports no process ID for a pane whose process has
+        /// ended, so a pane without one passes: that is the program's own
+        /// pane once the program has ended. It is also a pane somebody
+        /// respawned whose replacement has ended as well, which tmux 3.8
+        /// gives no way to tell from the first.
+        static func pane(
+            _ id: PaneID,
+            running processID: Int,
+            of incarnation: ServerIncarnation
+        ) -> Self {
+            let process = FormatCondition(
+                text: "#{||:#{==:#{pane_pid},\(processID)},#{==:#{pane_pid},}}")
+            return Self(
+                incarnation: incarnation, target: id.rawValue,
+                condition: .all(.equals("pane_id", id.rawValue), process))
+        }
+
+        static func pane(_ pane: Pane, running processID: Int) -> Self {
+            .pane(pane.id, running: processID, of: pane.incarnation)
         }
     }
 
