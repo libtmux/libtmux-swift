@@ -196,7 +196,8 @@ public actor Program {
     /// when it exited right after writing, as for
     /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``.
     ///
-    /// - Parameter maximumLines: how many rows to keep, counted from the newest.
+    /// - Parameter maximumLines: how many rows to keep, counted from the newest:
+    ///   1 to `Int32.max`.
     /// - Returns: the rows, and how many older ones were left out.
     /// - Throws: ``TmuxError/staleServerValue`` when the pane is gone or holds
     ///   what somebody respawned it with.
@@ -314,7 +315,9 @@ extension Server {
     ///     for ``Program/output(maximumLines:)``, and the result keeps the
     ///     exit either way.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
-    ///   before any pane is created when the daemon is older than tmux 3.7.
+    ///   before any pane is created when the daemon is older than tmux 3.7,
+    ///   and ``TmuxError/invocationFailed(reason:)`` before any pane is created
+    ///   when `maximumOutputLines` is below 1 or above `Int32.max`.
     ///
     /// versionadded: 0.1.2
     public func runProgram(
@@ -325,9 +328,9 @@ extension Server {
         timeout: Duration? = nil,
         maximumOutputLines: Int = 1_000
     ) async throws(TmuxError) -> ProgramResult {
-        guard maximumOutputLines > 0 else {
-            throw .invocationFailed(reason: "a bounded capture needs at least one line")
-        }
+        // Checked before anything is created: a count the read would refuse
+        // is known now, not once the program has run to its end.
+        try Self.requireRowCount(maximumOutputLines)
         let program = try await startProgram(
             arguments, in: session, startDirectory: startDirectory, environment: environment)
         let outcome: Result<ProgramResult, TmuxError>
@@ -625,6 +628,14 @@ extension Server {
         }
     }
 
+    /// tmux reads the count of rows as a C `int`.
+    static func requireRowCount(_ maximumLines: Int) throws(TmuxError) {
+        guard maximumLines > 0, maximumLines <= Int(Int32.max) else {
+            throw .invocationFailed(
+                reason: "a bounded capture needs 1 to \(Int32.max) lines")
+        }
+    }
+
     /// The newest rows of `pane`, without the empty rows at the end.
     ///
     /// One read holds 1 MiB at most. When the rows asked for hold more, the
@@ -636,9 +647,7 @@ extension Server {
         running processID: Int,
         maximumLines: Int
     ) async throws(TmuxError) -> PaneCapture {
-        guard maximumLines > 0, maximumLines <= Int(Int32.max) else {
-            throw .invocationFailed(reason: "a bounded capture needs at least one line")
-        }
+        try Self.requireRowCount(maximumLines)
         var scrollback = maximumLines
         while true {
             do {

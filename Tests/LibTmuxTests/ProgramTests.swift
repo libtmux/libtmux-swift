@@ -791,4 +791,22 @@ struct ProgramTests {
             #expect(try await server.panes().map(\.id) == before)
         }
     }
+
+    @Test("a row count tmux cannot take is refused before anything is created")
+    func rowCountRefusedFirst() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let marker = directory.appendingPathComponent("ran")
+            let before = try await server.panes().map(\.id)
+            await #expect(throws: TmuxError.self) {
+                try await server.runProgram(
+                    ["/bin/sh", "-c", #": > "$1""#, "sh", marker.path], in: session,
+                    maximumOutputLines: Int(Int32.max) + 1)
+            }
+            #expect(!FileManager.default.fileExists(atPath: marker.path))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
 }
