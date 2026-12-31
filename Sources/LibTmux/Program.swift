@@ -590,7 +590,12 @@ extension Server {
     /// Replaces the shell with the program named by `$1`.
     ///
     /// `exec` reads a name that starts with `-` as an option, so such a name
-    /// is looked up first and executed by its path.
+    /// is looked up first and executed by its path. Command substitution
+    /// drops every newline a path ends in, so a `.` is printed after the path
+    /// and taken off again, with the one newline `command -v` adds.
+    ///
+    /// Adapted from `singletonProgramExec` in libtmux-go (MIT):
+    /// https://github.com/libtmux/libtmux-go/blob/be85b3ed0992d64034abeb5a42ee470ac1f944c6/tmux/session_run.go#L227-L238
     private static let soleArgumentScript = """
         case "$1" in
         -*)
