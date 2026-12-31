@@ -981,31 +981,44 @@ struct ProgramTests {
 
     @Test("a window whose program could not be started is removed again")
     func failedLaunchIsRemoved() async throws {
+        // tmux ends what a pane held before it starts the new program, so a
+        // launch that fails leaves a pane that no longer holds the process it
+        // was made with. Here the lane's tmux runs the launch and the answer
+        // says it failed.
+        try await expectLaunchIsRemoved(
+            answering: "echo 'respawn pane failed: fork failed' >&2; exit 1",
+            with: .invocationFailed(reason: "respawn pane failed: fork failed"))
+    }
+
+    @Test("a window whose program cannot be told from another is removed again")
+    func unnamedLaunchIsRemoved() async throws {
+        try await expectLaunchIsRemoved(
+            answering: "echo unreadable; exit 0",
+            with: .invocationFailed(reason: "tmux did not name the process it started"))
+    }
+
+    /// Has the lane's tmux run a launch, answers it with `answer` and checks
+    /// that the window made for it is gone.
+    private func expectLaunchIsRemoved(
+        answering answer: String,
+        with error: TmuxError
+    ) async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
-            // tmux ends what a pane held before it starts the new program, so
-            // a launch that fails leaves a pane that no longer holds the
-            // process it was made with. Here the lane's tmux runs the launch
-            // and the answer says it failed.
-            let failing = Server(
+            let answering = Server(
                 endpoint: server.endpoint,
                 tmuxExecutable: try shim(
                     in: directory,
                     """
                     case " $* " in
-                    *" respawn-pane "*)
-                        "$real" "$@" > /dev/null
-                        echo 'respawn pane failed: fork failed' >&2
-                        exit 1;;
+                    *" respawn-pane "*) "$real" "$@" > /dev/null; \(answer);;
                     esac
                     """))
             let before = try await server.panes().map(\.id)
-            await #expect(
-                throws: TmuxError.invocationFailed(reason: "respawn pane failed: fork failed")
-            ) {
-                try await failing.runProgram(["sleep", "600"], in: session)
+            await #expect(throws: error) {
+                try await answering.runProgram(["sleep", "600"], in: session)
             }
             #expect(try await server.panes().map(\.id) == before)
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
