@@ -214,7 +214,7 @@ import Foundation
 /// them. One call runs the program to its end and returns its exit status or signal with the newest
 /// rows it printed. A scope hands you the running ``Program`` to wait on, read and end, and to type
 /// into through its pane. Both remove the pane when they return or throw, also when the task is
-/// cancelled.
+/// cancelled. Both need tmux 3.7 or newer.
 ///
 /// - Run a program to its end:
 ///   ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``

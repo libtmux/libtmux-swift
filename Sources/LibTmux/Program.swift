@@ -184,9 +184,8 @@ public actor Program {
     /// Empty rows at the end are left out. tmux keeps as much scrollback as
     /// the `history-limit` option allows, and the read is capped at 1 MiB.
     /// Once the program has ended, the end of what it printed can be missing
-    /// when it exited right after writing, as
-    /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
-    /// explains.
+    /// when it exited right after writing, as for
+    /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``.
     ///
     /// - Parameter maximumLines: how many rows to keep, counted from the newest.
     /// - Returns: the rows, and how many older ones were left out.
@@ -276,6 +275,9 @@ extension Server {
     /// Cancelling the task ends the program and removes the pane, and the call
     /// throws ``TmuxError/cancelled``.
     ///
+    /// The call needs tmux 3.7 or newer and is refused on an older daemon
+    /// before it creates anything.
+    ///
     /// The output is what the pane holds once the program has ended, and its
     /// end can be missing when the program exits right after writing. That was
     /// seen on every tmux release tested, 3.8 included. The exit status and
@@ -298,7 +300,7 @@ extension Server {
     ///   - maximumOutputLines: how many rows of output to return, counted from
     ///     the newest.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
-    ///   before any pane is created when the daemon is older than this needs.
+    ///   before any pane is created when the daemon is older than tmux 3.7.
     ///
     /// versionadded: 0.1.2
     public func runProgram(
@@ -344,6 +346,9 @@ extension Server {
     /// An error `body` throws is rethrown as it is. An error from removing the
     /// pane is thrown only when `body` returned.
     ///
+    /// The call needs tmux 3.7 or newer and is refused on an older daemon
+    /// before it creates anything or runs `body`.
+    ///
     /// - Parameters:
     ///   - arguments: the executable, then its arguments.
     ///   - session: the session whose new window holds the program.
@@ -352,7 +357,7 @@ extension Server {
     ///   - body: the work to do while the program runs.
     /// - Returns: whatever `body` returned.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
-    ///   before any pane is created when the daemon is older than this needs.
+    ///   before any pane is created when the daemon is older than tmux 3.7.
     ///
     /// versionadded: 0.1.2
     public func withProgram<Result: Sendable>(

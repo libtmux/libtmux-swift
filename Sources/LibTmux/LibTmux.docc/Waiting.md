@@ -67,10 +67,11 @@ let exit = try await server.withProgram(arguments, in: session) { program in
 }
 ```
 
-Both work on every supported tmux. tmux has no event for a program's end below
-3.8, so the wait reads the pane's state on a timer. The exit status and signal
-are exact. The end of the output can be missing when the program exits right
-after writing, on every release: <doc:PlatformSupport> says what tmux does.
+Both need tmux 3.7 or newer, and an older daemon refuses them before a pane is
+made: <doc:PlatformSupport> lists the release each feature needs. The wait reads
+the pane's state on a timer, on every release. The exit status and signal are
+exact. The end of the output can be missing when the program exits right after
+writing.
 
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so
