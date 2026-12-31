@@ -701,4 +701,94 @@ struct ProgramTests {
             #expect(try await server.pane(pane.id)?.isDead == false)
         }
     }
+
+    @Test("output above the byte bound of a read is cut to its newest rows, and the exit is kept")
+    func outputAboveTheByteBound() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            // Room for every row the program prints.
+            try await server.setOption("history-limit", to: "30000", scope: .globalSession)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let gate = directory.appendingPathComponent("gate")
+            // 20,000 rows of 77 bytes each are more than one read may hold.
+            let rows = 20_000
+            let pad = String(repeating: "x", count: 70)
+            let row = { (number: Int) in String(format: "%05d ", number) + pad }
+            #expect(rows * (row(1).utf8.count + 1) > Server.captureOutputByteLimit)
+            let print =
+                #"awk -v pad="$2" 'BEGIN { for (i = 1; i <= 20000; i++) printf "%05d %s\n", i, pad }'; "#
+                + #"while [ ! -e "$1" ]; do sleep 0.05; done; exit 7"#
+
+            // The program stays until its last row is on the screen, because
+            // tmux can drop what a program writes right before it exits.
+            let before = try await server.panes().map(\.id)
+            async let finished = server.runProgram(
+                ["/bin/sh", "-c", print, "sh", gate.path, pad], in: session,
+                maximumOutputLines: rows)
+            #expect(
+                try await waitUntil(within: .seconds(60)) {
+                    let panes = try await server.panes()
+                    guard let pane = panes.first(where: { !before.contains($0.id) }) else {
+                        return false
+                    }
+                    return try await server.capture(pane).contains(row(rows))
+                })
+            try Data().write(to: gate)
+            let result = try await finished
+
+            #expect(result.exit == .exited(status: 7))
+            let kept = result.output.lines
+            try #require(!kept.isEmpty)
+            #expect(kept.count < rows)
+            #expect(kept == ((rows - kept.count + 1)...rows).map(row))
+            #expect(result.output.droppedLines == rows - kept.count)
+            #expect(kept.reduce(0) { $0 + $1.utf8.count + 1 } <= Server.captureOutputByteLimit)
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test("a screen above the byte bound of a read returns no rows, a count of them and the exit")
+    func screenAboveTheByteBound() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            // A window made while no client is attached takes this size: 300
+            // rows of 4,000 columns are more than one read may hold.
+            try await server.setOption("default-size", to: "4000x300", scope: .globalSession)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let gate = directory.appendingPathComponent("gate")
+            let print =
+                #"awk 'BEGIN { for (i = 1; i <= 400; i++) { "#
+                + #"for (j = 0; j < 399; j++) printf "%010d", i; printf "%09d\n", i } }'; "#
+                + #"while [ ! -e "$1" ]; do sleep 0.05; done; exit 7"#
+
+            let before = try await server.panes().map(\.id)
+            async let finished = server.runProgram(
+                ["/bin/sh", "-c", print, "sh", gate.path], in: session)
+            #expect(
+                try await waitUntil(within: .seconds(60)) {
+                    let panes = try await server.panes()
+                    guard let pane = panes.first(where: { !before.contains($0.id) }) else {
+                        return false
+                    }
+                    // The pane has the size asked for, and 101 of the 401
+                    // rows the program filled have left the screen.
+                    let sizes = try await server.run(
+                        TmuxCommand(
+                            "display-message",
+                            [
+                                "-p", "-t", pane.id.rawValue,
+                                "#{pane_width} #{pane_height} #{history_size}",
+                            ]))
+                    return sizes.text == "4000 300 101\n"
+                })
+            try Data().write(to: gate)
+            let result = try await finished
+
+            #expect(result.exit == .exited(status: 7))
+            #expect(result.output == PaneCapture(lines: [], droppedLines: 401))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
 }

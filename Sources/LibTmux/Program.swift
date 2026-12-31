@@ -187,7 +187,11 @@ public actor Program {
     /// Reads the newest rows the program has printed, scrollback included.
     ///
     /// Empty rows at the end are left out. tmux keeps as much scrollback as
-    /// the `history-limit` option allows, and the read is capped at 1 MiB.
+    /// the `history-limit` option allows. One read holds 1 MiB at most: when
+    /// the rows asked for hold more, the newest of them that fit a read are
+    /// returned, fewer than fit when the scrollback is long, and
+    /// ``PaneCapture/droppedLines`` counts the others. No row is returned when
+    /// the screen alone holds more than that.
     /// Once the program has ended, the end of what it printed can be missing
     /// when it exited right after writing, as for
     /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``.
@@ -306,7 +310,9 @@ extension Server {
     ///     is sent `SIGTERM`, then `SIGKILL` if it is still running two seconds
     ///     later, and the result says so. Omitted, there is no limit.
     ///   - maximumOutputLines: how many rows of output to return, counted from
-    ///     the newest.
+    ///     the newest. Fewer are returned when they hold more than 1 MiB, as
+    ///     for ``Program/output(maximumLines:)``, and the result keeps the
+    ///     exit either way.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
     ///   before any pane is created when the daemon is older than tmux 3.7.
     ///
@@ -620,6 +626,11 @@ extension Server {
     }
 
     /// The newest rows of `pane`, without the empty rows at the end.
+    ///
+    /// One read holds 1 MiB at most. When the rows asked for hold more, the
+    /// read is repeated over half as much scrollback until it fits, so the
+    /// caller gets the newest rows and a count of the others. An error here
+    /// would cost `runProgram` the exit it already holds.
     fileprivate func programOutput(
         _ pane: Pane,
         running processID: Int,
@@ -628,13 +639,50 @@ extension Server {
         guard maximumLines > 0, maximumLines <= Int(Int32.max) else {
             throw .invocationFailed(reason: "a bounded capture needs at least one line")
         }
+        var scrollback = maximumLines
+        while true {
+            do {
+                return try await programRows(
+                    pane, running: processID, scrollback: scrollback, maximumLines: maximumLines)
+            } catch {
+                guard case .outputLimitExceeded = error else { throw error }
+                guard scrollback > 0 else { break }
+                scrollback /= 2
+            }
+        }
+        // The screen alone holds more than one read may, so no row is
+        // returned and every row counts as left out.
+        let reply = try await runProgramCommands(
+            [["display-message", "-p", "-t", pane.id.rawValue, "#{history_size} #{pane_height}"]],
+            fencedBy: .pane(pane, running: processID))
+        guard reply.isSuccess else {
+            throw .commandFailed(
+                command: "display-message", exitCode: reply.exitCode, reason: reply.errorText)
+        }
+        let sizes = reply.text.split(whereSeparator: \.isWhitespace).map { Int($0) }
+        guard sizes.count == 2, let history = sizes[0], let height = sizes[1],
+            history >= 0, height >= 0
+        else {
+            throw .invocationFailed(reason: "tmux returned an invalid scrollback size")
+        }
+        return PaneCapture(lines: [], droppedLines: history + height)
+    }
+
+    /// Reads the screen of `pane` and `scrollback` rows above it, and keeps
+    /// the newest `maximumLines` of them.
+    private func programRows(
+        _ pane: Pane,
+        running processID: Int,
+        scrollback: Int,
+        maximumLines: Int
+    ) async throws(TmuxError) -> PaneCapture {
         // One invocation reads the scrollback's length and the rows, so the
         // count of rows left out belongs to the rows returned.
         let id = pane.id.rawValue
         let reply = try await runProgramCommands(
             [
                 ["display-message", "-p", "-t", id, "#{history_size}"],
-                ["capture-pane", "-p", "-t", id, "-S", "-\(maximumLines)", "-E", "-"],
+                ["capture-pane", "-p", "-t", id, "-S", "-\(scrollback)", "-E", "-"],
             ],
             fencedBy: .pane(pane, running: processID),
             perStreamOutputLimit: Self.captureOutputByteLimit)
@@ -650,7 +698,7 @@ extension Server {
         }
         while rows.last?.isEmpty == true { rows.removeLast() }
         let kept = rows.suffix(maximumLines)
-        let unread = max(0, historySize - maximumLines)
+        let unread = max(0, historySize - scrollback)
         return PaneCapture(lines: Array(kept), droppedLines: unread + rows.count - kept.count)
     }
 
