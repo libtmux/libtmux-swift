@@ -122,6 +122,12 @@ public struct ProgramResult: Sendable, Hashable {
 /// Every call goes to tmux in a process of its own, as arguments and not as a
 /// command line, so it works the same on a connected server.
 ///
+/// A pane somebody respawned is no longer the program's: the calls throw
+/// ``TmuxError/staleServerValue``, and the scope leaves the pane alone. tmux
+/// 3.8 leaves one case open. A pane respawned with the same command, or with
+/// none, reads as this program's once the replacement has ended or closed its
+/// terminal.
+///
 /// The scope lives in the process that opened it. If that process dies before
 /// the scope ends, nothing removes the pane: its window stays in the session
 /// with the program in it, or with the `sleep` a pane starts with when the

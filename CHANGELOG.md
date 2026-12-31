@@ -31,7 +31,8 @@ products, such as documentation, CI and release tooling, are listed here.
   daemon before a pane is made. The output is rows of the pane, at most 1 MiB
   of them, and its end can be missing when the program exits right after
   writing. A pane somebody respawned is no longer the program's and is left
-  alone. (#142)
+  alone, except on tmux 3.8 when it was given the same command, or none, and
+  that has ended. (#142)
 
 ## [0.1.2-alpha.2] - 2026-12-06
 
