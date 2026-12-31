@@ -7,6 +7,8 @@ import Foundation
 #endif
 
 /// A signal, by its number on this system.
+///
+/// versionadded: 0.1.2
 public struct ProgramSignal: Sendable, Hashable, CustomStringConvertible {
     /// The number the system gives the signal: 15 for `SIGTERM`.
     public let number: Int32
@@ -66,6 +68,8 @@ public struct ProgramSignal: Sendable, Hashable, CustomStringConvertible {
 }
 
 /// How a program ended.
+///
+/// versionadded: 0.1.2
 public enum ProgramExit: Sendable, Hashable {
     /// The program returned this status. tmux reports status 1 for a program
     /// it could not execute, so that case reads the same as a program that
@@ -93,6 +97,8 @@ public enum ProgramExit: Sendable, Hashable {
 
 /// What ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
 /// hands back once the program has ended and its pane is gone.
+///
+/// versionadded: 0.1.2
 public struct ProgramResult: Sendable, Hashable {
     /// How the program ended. After a timeout this is how it ended once it was
     /// told to: usually ``ProgramExit/signalled(_:)`` with
@@ -114,6 +120,8 @@ public struct ProgramResult: Sendable, Hashable {
 ///
 /// Every call goes to tmux in a process of its own, as arguments and not as a
 /// command line, so it works the same on a connected server.
+///
+/// versionadded: 0.1.2
 public actor Program {
     /// The pane the program runs in.
     ///
@@ -298,6 +306,8 @@ extension Server {
     ///     the newest.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
     ///   before any pane is created when the daemon is older than this needs.
+    ///
+    /// versionadded: 0.1.2
     public func runProgram(
         _ arguments: [String],
         in session: Session,
@@ -350,6 +360,8 @@ extension Server {
     /// - Returns: whatever `body` returned.
     /// - Throws: ``TmuxError/unsupportedTmuxVersion(reported:required:operation:)``
     ///   before any pane is created when the daemon is older than this needs.
+    ///
+    /// versionadded: 0.1.2
     public func withProgram<Result: Sendable>(
         _ arguments: [String],
         in session: Session,
