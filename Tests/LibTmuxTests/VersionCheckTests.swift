@@ -553,6 +553,7 @@ struct VersionCheckLaneTests {
             // Sentinels the refused calls must leave exactly as they found them.
             try await daemon.tmux(["set-option", "-g", "@sentinel", "kept"])
             try await daemon.tmux(["set-buffer", "-b", "sentinel", "kept"])
+            let panes = try await daemon.tmux(["list-panes", "-a", "-F", "#{pane_id}"]).text
             func refused<T: Sendable>(_ operation: () async throws -> T) async -> Bool {
                 do {
                     _ = try await operation()
@@ -587,8 +588,21 @@ struct VersionCheckLaneTests {
             #expect(await refused { try await server.snapshot() })
             #expect(
                 await refused { try await server.connected(attachingTo: "anchor") { _, _ in 0 } })
+            // A program is refused before its pane is made. The session is
+            // spelled by hand, because the library reads none from this daemon.
+            let anchor = Session(
+                id: "$0", name: "anchor", windowCount: 1, isAttached: false, createdAt: 0,
+                incarnation: ServerIncarnation(
+                    endpoint: server.endpoint, socketPath: daemon.socket, processID: 1,
+                    startedAt: 0))
+            #expect(await refused { try await server.runProgram(["true"], in: anchor) })
+            #expect(
+                await refused {
+                    try await server.withProgram(["sleep", "600"], in: anchor) { _ in }
+                })
             // The raw native view shows nothing was done.
             #expect(try await daemon.sessionNames() == ["anchor"])
+            #expect(try await daemon.tmux(["list-panes", "-a", "-F", "#{pane_id}"]).text == panes)
             #expect(try await daemon.tmux(["show-options", "-gv", "@sentinel"]).text == "kept\n")
             #expect(try await daemon.tmux(["show-buffer", "-b", "sentinel"]).text == "kept")
             #expect(
