@@ -997,6 +997,46 @@ struct ProgramTests {
             with: .invocationFailed(reason: "tmux did not name the process it started"))
     }
 
+    @Test("a check that tmux gave up on does not leave the program behind")
+    func checkCutShort() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let odd = directory.appendingPathComponent("odd")
+            // tmux gives up on a format 100 ms after it began one, so a daemon
+            // held up for that long reads a check that holds as false. Every
+            // other check of a pane is emptied here, which reads the same.
+            let held = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case "$*" in
+                    *'#{&&:#{==:#{pane_id},'*)
+                        if mkdir '\(odd.path)' 2>/dev/null; then
+                            for argument; do
+                                shift
+                                case "$argument" in '#{&&:#{==:#{pane_id},'*) argument=;; esac
+                                set -- "$@" "$argument"
+                            done
+                        else
+                            rmdir '\(odd.path)'
+                        fi;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            try await held.withProgram(["sleep", "600"], in: session) { program in
+                let listed = try await server.panes().map(\.id)
+                #expect(listed.contains(program.pane.id))
+            }
+            #expect(try await server.panes().map(\.id) == before)
+            let result = try await held.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
     /// Has the lane's tmux run a launch, answers it with `answer` and checks
     /// that the window made for it is gone.
     private func expectLaunchIsRemoved(

@@ -857,6 +857,12 @@ extension Server {
     /// each argument is one argument of the tmux client, so only a trailing
     /// `;` needs spelling. A fence that fails runs a command tmux does not
     /// know, which ends the list before anything after it runs.
+    ///
+    /// tmux gives up on a format 100 ms after it began one, and what is left
+    /// of a fence then reads as false. A daemon that was held up for that long
+    /// refuses a pane that is there, and the scope would take the pane for
+    /// gone and leave the program running. So a refusal is asked for once
+    /// more, which runs nothing twice, and only the second one counts.
     private func runProgramCommands(
         _ commands: [[String]],
         fencedBy fence: ProgramFence,
@@ -876,11 +882,20 @@ extension Server {
             batch.append(";")
             batch += command.map(tmuxArgumentData)
         }
-        let reply = try await runIsolated(
-            TmuxCommand("if-shell", batch), perStreamOutputLimit: perStreamOutputLimit)
-        let refusals = reply.errorText.split(separator: "\n")
-        if refusals.contains("unknown command: \(restarted)") { throw .serverRestarted }
-        if refusals.contains("unknown command: \(stale)") { throw .staleServerValue }
-        return reply
+        let command = TmuxCommand("if-shell", batch)
+        var refusal = TmuxError.staleServerValue
+        for _ in 1...2 {
+            let reply = try await runIsolated(
+                command, perStreamOutputLimit: perStreamOutputLimit)
+            let refusals = reply.errorText.split(separator: "\n")
+            if refusals.contains("unknown command: \(restarted)") {
+                refusal = .serverRestarted
+            } else if refusals.contains("unknown command: \(stale)") {
+                refusal = .staleServerValue
+            } else {
+                return reply
+            }
+        }
+        throw refusal
     }
 }
