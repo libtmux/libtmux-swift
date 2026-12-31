@@ -28,8 +28,10 @@ products, such as documentation, CI and release tooling, are listed here.
   running `Program` to wait on, read and end. Both remove the pane when they
   return, throw or are cancelled. Both need tmux 3.7 or newer and throw
   `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` on an older
-  daemon before a pane is made. The end of the output can be missing when the
-  program exits right after writing. (#142)
+  daemon before a pane is made. The output is rows of the pane, at most 1 MiB
+  of them, and its end can be missing when the program exits right after
+  writing. A pane somebody respawned is no longer the program's and is left
+  alone. (#142)
 
 ## [0.1.2-alpha.2] - 2026-12-06
 

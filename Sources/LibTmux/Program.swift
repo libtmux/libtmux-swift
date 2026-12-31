@@ -104,9 +104,10 @@ public struct ProgramResult: Sendable, Hashable {
     /// told to: usually ``ProgramExit/signalled(_:)`` with
     /// ``ProgramSignal/terminate``.
     public let exit: ProgramExit
-    /// Whether the timeout passed before the program ended by itself.
+    /// Whether the timeout passed before the program was seen to end by
+    /// itself.
     public let timedOut: Bool
-    /// The newest rows the program printed, read after it ended.
+    /// The newest rows of the program's pane, read after it ended.
     public let output: PaneCapture
 }
 
@@ -120,6 +121,11 @@ public struct ProgramResult: Sendable, Hashable {
 ///
 /// Every call goes to tmux in a process of its own, as arguments and not as a
 /// command line, so it works the same on a connected server.
+///
+/// The scope lives in the process that opened it. If that process dies before
+/// the scope ends, nothing removes the pane: its window stays in the session
+/// with the program in it, or with the `sleep` a pane starts with when the
+/// process died before the program started.
 ///
 /// versionadded: 0.1.2
 public actor Program {
@@ -186,6 +192,11 @@ public actor Program {
 
     /// Reads the newest rows the program has printed, scrollback included.
     ///
+    /// The rows are the pane's, as tmux drew them, and not the bytes the
+    /// program wrote: escape sequences are gone, a line longer than the pane
+    /// is wide continues on the next row, spaces at the end of a row are left
+    /// out, and a byte that is not UTF-8 reads as U+FFFD.
+    ///
     /// Empty rows at the end are left out. tmux keeps as much scrollback as
     /// the `history-limit` option allows. One read holds 1 MiB at most: when
     /// the rows asked for hold more, the newest of them that fit a read are
@@ -208,8 +219,10 @@ public actor Program {
     /// Asks tmux to send the program a signal, and returns without waiting for
     /// the program to end. Call ``wait(timeout:)`` to see it end.
     ///
-    /// The tmux server sends the signal to the process it started in the pane.
-    /// A program that has already ended is left alone.
+    /// The tmux server sends the signal to the process it started in the pane
+    /// and to no other. It does not signal that process's group, so a process
+    /// the program started is not signalled by this call. A program that has
+    /// already ended is left alone.
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
@@ -300,22 +313,32 @@ extension Server {
     /// The call needs tmux 3.7 or newer and is refused on an older daemon
     /// before it creates anything.
     ///
-    /// The output is what the pane holds once the program has ended, and its
-    /// end can be missing when the program exits right after writing. That was
-    /// seen on every tmux release tested, 3.8 included. The exit status and
-    /// signal are exact.
+    /// The output is what the pane holds once the program has ended: rows as
+    /// tmux drew them, as for ``Program/output(maximumLines:)``, and not the
+    /// bytes the program wrote. Its end can be missing when the program exits
+    /// right after writing. That was seen on every tmux release tested, 3.8
+    /// included. The exit status and signal are exact.
+    ///
+    /// The pane is removed by this process. If it dies before the call
+    /// returns, the window stays in the session, as for ``Program``.
     ///
     /// - Parameters:
     ///   - arguments: the executable, then its arguments. A name with no
     ///     slash in it is looked up on the `PATH` of this process, which tmux
-    ///     gives the pane.
+    ///     gives the pane. tmux takes a command of 16 KiB at most, which the
+    ///     arguments share with the directory, the variables and the checks
+    ///     sent ahead of them: a longer one throws
+    ///     ``TmuxError/commandTooLarge(actualBytes:maximumBytes:)`` and
+    ///     nothing is left behind.
     ///   - session: the session whose new window holds the program.
     ///   - startDirectory: where the program starts. Omitted, tmux chooses, as
     ///     it does for a new window. tmux starts the program in the home
     ///     directory when it cannot enter the one given.
     ///   - environment: variables set for the program, added to the
     ///     environment tmux gives the pane. tmux replaces a `PATH` given here
-    ///     with the one this process has.
+    ///     with the one this process has. Each variable is an argument of the
+    ///     `tmux` client that starts the program, and the process list shows
+    ///     it while that client runs.
     ///   - timeout: how long the program may run. When it passes, the program
     ///     is sent `SIGTERM`, then `SIGKILL` if it is still running two seconds
     ///     later, and the result says so. Omitted, there is no limit.

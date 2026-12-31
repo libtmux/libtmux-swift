@@ -876,4 +876,44 @@ struct ProgramTests {
             #expect(try await server.panes().count == 1)
         }
     }
+
+    @Test("output is the rows tmux drew, not the bytes the program wrote")
+    func outputRows() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let print =
+                #"printf '\033[31mred\033[0m\n'; printf '%0100d\n' 7; printf 'tail   \n'; "#
+                + #"printf 'caf\303\251 \346\227\245\346\234\254\n'; printf 'bad\377byte\n'; "#
+                + "exec sleep 600"
+            try await server.withProgram(["/bin/sh", "-c", print], in: session) { program in
+                // A line longer than the pane is wide continues on the next row.
+                var long = String(repeating: "0", count: 99) + "7"
+                var wrapped: [String] = []
+                while !long.isEmpty {
+                    wrapped.append(String(long.prefix(program.pane.width)))
+                    long.removeFirst(min(program.pane.width, long.count))
+                }
+                #expect(wrapped.count > 1)
+                let expected = ["red"] + wrapped + ["tail", "café 日本", "bad\u{FFFD}byte"]
+                _ = try await waitUntil { try await program.output().lines == expected }
+                #expect(try await program.output().lines == expected)
+            }
+        }
+    }
+
+    @Test("a program too long for one tmux command is refused and leaves no pane")
+    func oversizedArguments() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let before = try await server.panes().map(\.id)
+            await #expect {
+                try await server.runProgram(
+                    ["true", String(repeating: "x", count: 20_000)], in: session)
+            } throws: { error in
+                guard case .commandTooLarge = error as? TmuxError else { return false }
+                return true
+            }
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
 }

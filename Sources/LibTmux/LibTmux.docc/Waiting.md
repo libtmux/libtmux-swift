@@ -70,8 +70,17 @@ let exit = try await server.withProgram(arguments, in: session) { program in
 Both need tmux 3.7 or newer, and an older daemon refuses them before a pane is
 made: <doc:PlatformSupport> lists the release each feature needs. The wait reads
 the pane's state on a timer, on every release. The exit status and signal are
-exact. The end of the output can be missing when the program exits right after
-writing.
+exact.
+
+The output is rows of the pane as tmux drew them, and not the bytes the program
+wrote: escape sequences are gone, and a line longer than the pane is wide
+continues on the next row. One read holds 1 MiB at most, and
+``PaneCapture/droppedLines`` counts the rows left out. The end of the output can
+be missing when the program exits right after writing.
+
+``Program/terminate(with:)`` signals the one process tmux started, and not its
+process group. The pane is removed by the process that made it: if that process
+dies first, the window stays in the session with the program in it.
 
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so
