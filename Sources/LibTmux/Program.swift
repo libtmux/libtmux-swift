@@ -433,10 +433,14 @@ extension Server {
         // The pane starts with a program that only waits. `remain-on-exit` has
         // to be on before the real program can end, or one that ends at once
         // takes the pane and its exit status with it.
+        //
+        // tmux prints the pane's ID on a row of its own, ahead of the row that
+        // describes the pane, so a description that cannot be read still
+        // leaves the ID the window is removed by.
         let created = try await runProgramCommands(
             [
                 [
-                    "new-window", "-d", "-P", "-F", Pane.projection.template,
+                    "new-window", "-d", "-P", "-F", "#{pane_id}\n" + Pane.projection.template,
                     "-t", session.id.rawValue, "--", "sleep", "2147483647",
                 ]
             ],
@@ -444,25 +448,30 @@ extension Server {
         guard created.isSuccess else {
             throw .invocationFailed(reason: created.errorText)
         }
-        let rows: [FormatRow]
+        let printed = created.standardOutput
+        guard let end = printed.firstIndex(of: UInt8(ascii: "\n")),
+            let id = PaneID(rawValue: String(decoding: printed[..<end], as: UTF8.self))
+        else {
+            throw .invocationFailed(reason: "tmux did not name the pane it created")
+        }
+        let pane: Pane
         do {
-            rows = try Pane.projection.decode(created.standardOutput)
+            pane = try describedPane(Array(printed[(end + 1)...]), as: id)
         } catch {
-            throw .decodingFailed(error)
+            // Only the program that waits is in the window, and what kept its
+            // description from being read is the error to report.
+            _ = await removedProgramPane(id, fencedBy: .pane(id, of: session.incarnation))
+            throw error
         }
-        guard rows.count == 1 else {
-            throw .invocationFailed(reason: "tmux printed \(rows.count) panes")
-        }
-        let pane = Pane(row: rows[0], endpoint: endpoint)
         let program = Program(server: self, pane: pane)
 
-        let id = pane.id.rawValue
+        let target = id.rawValue
         let commands = [
-            ["set-option", "-p", "-t", id, "remain-on-exit", "on"],
+            ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
             // tmux writes a line into a dead pane by default, below the
             // program's output; the output is returned as printed.
-            ["set-option", "-p", "-t", id, "remain-on-exit-format", ""],
-            ["respawn-pane", "-k", "-t", id] + launch,
+            ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
+            ["respawn-pane", "-k", "-t", target] + launch,
         ]
         let failure: TmuxError
         do {
@@ -476,6 +485,24 @@ extension Server {
         // and the reason it did not start is the error to report.
         _ = await program.release()
         throw failure
+    }
+
+    /// Reads the row `new-window` printed about the pane with this ID.
+    private func describedPane(_ bytes: [UInt8], as id: PaneID) throws(TmuxError) -> Pane {
+        let rows: [FormatRow]
+        do {
+            rows = try Pane.projection.decode(bytes)
+        } catch {
+            throw .decodingFailed(error)
+        }
+        guard rows.count == 1 else {
+            throw .invocationFailed(reason: "tmux printed \(rows.count) panes")
+        }
+        let pane = Pane(row: rows[0], endpoint: endpoint)
+        guard pane.id == id else {
+            throw .invocationFailed(reason: "tmux described a pane it did not create")
+        }
+        return pane
     }
 
     /// The argument vector tmux is given for `arguments`.
@@ -600,16 +627,52 @@ extension Server {
 
     /// Removes the pane a program ran in, and with it the window made for it.
     fileprivate func removeProgramPane(_ pane: Pane) async throws(TmuxError) {
-        let reply = try await runProgramCommands(
-            [["kill-pane", "-t", pane.id.rawValue]], fencedBy: .pane(pane))
-        guard reply.isSuccess else {
-            throw .invocationFailed(reason: reply.errorText)
+        if let failure = await removedProgramPane(pane.id, fencedBy: .pane(pane)) {
+            throw failure
+        }
+    }
+
+    /// - Returns: what kept the pane from being removed, or `nil`.
+    private func removedProgramPane(
+        _ id: PaneID,
+        fencedBy fence: ProgramFence
+    ) async -> TmuxError? {
+        do {
+            let reply = try await runProgramCommands(
+                [["kill-pane", "-t", id.rawValue]], fencedBy: fence)
+            return reply.isSuccess ? nil : .invocationFailed(reason: reply.errorText)
+        } catch {
+            return error
+        }
+    }
+
+    /// What a program command is checked against before it runs: the daemon
+    /// its value was read from, and a target that is still there.
+    private struct ProgramFence {
+        let incarnation: ServerIncarnation
+        let target: String
+        let condition: FormatCondition
+
+        static func session(_ session: Session) -> Self {
+            Self(
+                incarnation: session.incarnation, target: session.id.rawValue,
+                condition: .equals("session_id", session.id.rawValue))
+        }
+
+        static func pane(_ id: PaneID, of incarnation: ServerIncarnation) -> Self {
+            Self(
+                incarnation: incarnation, target: id.rawValue,
+                condition: .equals("pane_id", id.rawValue))
+        }
+
+        static func pane(_ pane: Pane) -> Self {
+            .pane(pane.id, of: pane.incarnation)
         }
     }
 
     /// Runs commands as the arguments of one tmux client of its own, behind
-    /// two fences: one refuses a daemon that is not the one `value` was read
-    /// from, and one a target that is gone.
+    /// two fences: one refuses a daemon that is not the one the fence's value
+    /// was read from, and one a target that is gone.
     ///
     /// A guarded request spells its command as a string for tmux to parse
     /// again, which cannot carry every argument a program can be given. Here
@@ -618,13 +681,10 @@ extension Server {
     /// know, which ends the list before anything after it runs.
     private func runProgramCommands(
         _ commands: [[String]],
-        fencedBy value: GuardedValue,
+        fencedBy fence: ProgramFence,
         perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
     ) async throws(TmuxError) -> TmuxReply {
-        let incarnation = try expectedIncarnation([value.incarnation])
-        guard let target = value.targetGuard else {
-            preconditionFailure("a program command is fenced by a session or a pane")
-        }
+        let incarnation = try expectedIncarnation([fence.incarnation])
         let nonce =
             "libtmux-program-"
             + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -632,7 +692,7 @@ extension Server {
         let stale = "\(nonce)-stale"
         var batch = [
             "-F", GuardedRequest.incarnationCondition(incarnation).text, "", restarted, ";",
-            "if-shell", "-F", "-t", target.target, target.condition.text, "", stale,
+            "if-shell", "-F", "-t", fence.target, fence.condition.text, "", stale,
         ]
         for command in commands {
             batch.append(";")

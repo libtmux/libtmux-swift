@@ -624,4 +624,42 @@ struct ProgramTests {
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
         }
     }
+
+    /// Writes a `tmux` that runs the lane's tmux, for a case that needs one
+    /// invocation held back or answered differently. `body` is `sh` that
+    /// finds the lane's tmux in `$real`, and whatever it does not handle goes
+    /// to that tmux unchanged.
+    private func shim(in directory: URL, _ body: String) throws -> String {
+        let url = directory.appendingPathComponent("tmux-shim")
+        let script = "#!/bin/sh\nreal='\(tmuxExecutablePath())'\n\(body)\nexec \"$real\" \"$@\"\n"
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url.path
+    }
+
+    @Test("a window whose description cannot be read is removed again")
+    func unreadableWindowIsRemoved() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            // The lane's tmux makes the window, and a row is added to what it
+            // prints about it.
+            let garbling = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" new-window "*) "$real" "$@"; status=$?; echo unreadable; exit $status;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            await #expect(throws: TmuxError.self) {
+                try await garbling.runProgram(["true"], in: session)
+            }
+            #expect(try await server.panes().map(\.id) == before)
+            #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
+        }
+    }
 }
