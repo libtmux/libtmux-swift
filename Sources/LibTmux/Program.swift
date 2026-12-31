@@ -517,8 +517,9 @@ extension Server {
             throw error
         }
 
-        // The last command reads the process `respawn-pane` started, in the
-        // same invocation, so no other process can be in the pane yet.
+        // The last two commands record the command and read the process
+        // `respawn-pane` started, in the same invocation, so nothing else can
+        // be in the pane yet.
         let target = id.rawValue
         let commands = [
             ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
@@ -526,6 +527,10 @@ extension Server {
             // program's output; the output is returned as printed.
             ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
             ["respawn-pane", "-k", "-t", target] + launch,
+            [
+                "set-option", "-p", "-F", "-t", target, ProgramFence.startCommandOption,
+                "#{pane_start_command}",
+            ],
             ["display-message", "-p", "-t", target, "#{pane_pid}"],
         ]
         let launched: TmuxReply
@@ -800,21 +805,29 @@ extension Server {
         /// replaced it. The process ID tells the two apart.
         ///
         /// From 3.8 tmux reports no process ID for a pane whose process has
-        /// ended, so a pane without one passes: that is the program's own
-        /// pane once the program has ended. It is also a pane somebody
-        /// respawned whose replacement has ended as well, which tmux 3.8
-        /// gives no way to tell from the first.
+        /// ended, and the program's own pane is in that state once the
+        /// program has ended. A pane without one passes when the command it
+        /// was started with is still the one tmux recorded at the launch,
+        /// which a respawn with another command changes. A pane respawned
+        /// with the same command, or with none, whose replacement has ended
+        /// as well is the one case tmux 3.8 gives no way to tell apart.
         static func pane(
             _ id: PaneID,
             running processID: Int,
             of incarnation: ServerIncarnation
         ) -> Self {
+            let sameCommand = "#{==:#{pane_start_command},#{\(startCommandOption)}}"
+            let ended = "#{&&:#{==:#{pane_pid},},\(sameCommand)}"
             let process = FormatCondition(
-                text: "#{||:#{==:#{pane_pid},\(processID)},#{==:#{pane_pid},}}")
+                text: "#{||:#{==:#{pane_pid},\(processID)},\(ended)}")
             return Self(
                 incarnation: incarnation, target: id.rawValue,
                 condition: .all(.equals("pane_id", id.rawValue), process))
         }
+
+        /// The pane option that holds the command the program was started
+        /// with, as tmux spells it in `pane_start_command`.
+        static let startCommandOption = "@libtmux-program-start"
 
         static func pane(_ pane: Pane, running processID: Int) -> Self {
             .pane(pane.id, running: processID, of: pane.incarnation)

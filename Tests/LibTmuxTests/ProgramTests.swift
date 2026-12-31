@@ -916,4 +916,28 @@ struct ProgramTests {
             #expect(try await server.panes().map(\.id) == before)
         }
     }
+
+    @Test("a pane respawned with another command is not the program's once that command has ended")
+    func respawnedPaneWhoseCommandEnded() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let pane = try await server.withProgram(["sleep", "600"], in: session) { program in
+                // From 3.8 tmux reports no process for a pane whose process has
+                // ended, so the command the pane was started with has to tell
+                // this pane from the program's own after its end.
+                try await server.respawn(program.pane, running: ["/bin/sh", "-c", "exit 9"])
+                #expect(
+                    try await waitUntil { try await server.pane(program.pane.id)?.isDead == true })
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.wait(timeout: .seconds(1))
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.output(maximumLines: 10)
+                }
+                return program.pane
+            }
+            // The scope did not remove a pane that is no longer its program's.
+            #expect(try await server.pane(pane.id)?.isDead == true)
+        }
+    }
 }
