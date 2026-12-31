@@ -95,6 +95,11 @@ struct VersionCheckRuleTests {
             Support.Versions.interpret(
                 probe: reply("unknown command: libtmux-version-other-3.4\n"), marker: marker)
                 == .failed("unknown command: libtmux-version-other-3.4"))
+        // A daemon that was held up leaves the version out.
+        #expect(
+            Support.Versions.interpret(
+                probe: reply("unknown command: libtmux-version-abc-\n"), marker: marker)
+                == .cutShort)
         // A successful exit carries no answer.
         #expect(
             Support.Versions.interpret(probe: reply("", exit: 0), marker: marker)
@@ -297,6 +302,25 @@ struct VersionCheckDispatchTests {
         #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7b"))
     }
 
+    @Test("a daemon that was held up is asked again, and is not taken for another")
+    func heldUpDaemonIsAskedAgain() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        _ = try await server.run(TmuxCommand("list-sessions"))
+        // The fence is refused, and the question that follows is not answered.
+        await script.holdUp(5)
+        #expect(try await server.run(TmuxCommand("new-session", ["-d"])).isSuccess)
+        #expect(await script.ran("new-session"))
+        #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7"))
+
+        // One that never answers is reported as that, and nothing ran.
+        await script.holdUp(.max)
+        await #expect(throws: Support.Versions.heldUp) {
+            try await server.run(TmuxCommand("kill-session"))
+        }
+        #expect(await script.ran("kill-session") == false)
+    }
+
     @Test("a daemon that exits after the check is not restarted by the checked client")
     func vanishedDaemonIsNotRestarted() async throws {
         let script = VersionScript(daemon: "3.4", executable: "3.4")
@@ -319,6 +343,7 @@ actor VersionScript: ProcessTransport {
     private let executable: String
     private(set) var calls: [[String]] = []
     private var ranCommands: [String] = []
+    private var cutShort = 0
 
     init(daemon: String?, executable: String) {
         self.daemon = daemon
@@ -327,6 +352,13 @@ actor VersionScript: ProcessTransport {
 
     func replaceDaemon(with release: String) { daemon = release }
     func removeDaemon() { daemon = nil }
+    /// Cuts the next answers short, as a daemon that was not scheduled does.
+    func holdUp(_ answers: Int) { cutShort = answers }
+    private func isHeldUp() -> Bool {
+        guard cutShort > 0 else { return false }
+        cutShort -= 1
+        return true
+    }
     func ran(_ command: String) -> Bool { ranCommands.contains(command) }
 
     func run(
@@ -347,9 +379,10 @@ actor VersionScript: ProcessTransport {
             if daemon == "3.1c" {
                 return reply("", "command run-shell: unknown flag -C\n", exit: 1)
             }
+            let version = isHeldUp() ? "" : daemon
             return reply(
                 "",
-                "unknown command: \(arguments[probe + 1].replacingOccurrences(of: "#{version}", with: daemon))\n",
+                "unknown command: \(arguments[probe + 1].replacingOccurrences(of: "#{version}", with: version))\n",
                 exit: 1)
         }
         guard let fence = arguments.firstIndex(of: "if-shell") else {
@@ -364,7 +397,7 @@ actor VersionScript: ProcessTransport {
         }
         let condition = arguments[fence + 2]
         let marker = arguments[fence + 4]
-        guard condition == "#{==:#{version},\(daemon)}" else {
+        guard condition == "#{==:#{version},\(daemon)}", !isHeldUp() else {
             return reply("", "unknown command: \(marker)\n", exit: 1)
         }
         ranCommands.append(contentsOf: arguments[(fence + 6)...])

@@ -792,6 +792,7 @@ actor ServerRuntime {
             return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)
         }
         var retried = false
+        var refused: (release: ServerVersion, times: Int)?
         while true {
             if rawArguments == ["kill-server"], daemonVersion == nil {
                 if let daemon = try await probeDaemon() {
@@ -816,11 +817,17 @@ actor ServerRuntime {
                 perStreamOutputLimit: perStreamOutputLimit
             )
             if Support.Versions.isRefusal(reply, marker: marker) {
-                // Nothing ran. The daemon is not the one that was checked,
-                // so ask the endpoint again; a replacement that is too old
-                // is refused there, and one that keeps changing is reported.
+                // Nothing ran, so ask the endpoint again. A replacement that is
+                // too old is refused there, and one that keeps changing is
+                // reported. The same release again is a daemon that was held up
+                // while it read the fence, not another daemon.
                 daemonVersion = nil
-                guard !retried else { throw .serverRestarted }
+                let times = (refused?.times ?? 0) + 1
+                if let refused, refused.release != checked { throw .serverRestarted }
+                guard times < Support.Versions.heldUpAttempts else {
+                    throw Support.Versions.heldUp
+                }
+                refused = (checked, times)
                 retried = true
                 continue
             }
@@ -950,20 +957,24 @@ actor ServerRuntime {
     }
 
     private func probeDaemonOnce() async throws(TmuxError) -> ServerVersion? {
-        let marker = Support.Versions.makeMarker()
-        let reply = try await send(
-            Support.Versions.probeArguments(marker: marker),
-            perStreamOutputLimit: defaultTmuxReplyByteLimit
-        )
-        switch Support.Versions.interpret(probe: reply, marker: marker) {
-        case let .version(token): return try Support.Versions.requireCore(token)
-        case .predatesProbe:
-            throw .unsupportedTmuxVersion(
-                reported: "older than 3.2", required: "\(TmuxVersion.coreMinimum)",
-                operation: "any command")
-        case .absent, .clientRejectsFlag: return nil
-        case let .failed(reason): throw .invocationFailed(reason: reason)
+        for _ in 1...Support.Versions.heldUpAttempts {
+            let marker = Support.Versions.makeMarker()
+            let reply = try await send(
+                Support.Versions.probeArguments(marker: marker),
+                perStreamOutputLimit: defaultTmuxReplyByteLimit
+            )
+            switch Support.Versions.interpret(probe: reply, marker: marker) {
+            case let .version(token): return try Support.Versions.requireCore(token)
+            case .predatesProbe:
+                throw .unsupportedTmuxVersion(
+                    reported: "older than 3.2", required: "\(TmuxVersion.coreMinimum)",
+                    operation: "any command")
+            case .absent, .clientRejectsFlag: return nil
+            case .cutShort: continue
+            case let .failed(reason): throw .invocationFailed(reason: reason)
+            }
         }
+        throw Support.Versions.heldUp
     }
 
     private func send(
