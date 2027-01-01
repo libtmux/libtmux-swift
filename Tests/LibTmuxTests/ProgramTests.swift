@@ -1753,10 +1753,15 @@ struct ProgramTests {
                 try await server.run(
                     TmuxCommand(
                         "set-hook",
-                        ["-g", "after-capture-pane", "run-shell \"touch '\(reached)'; sleep 1\""]))
+                        ["-g", "after-capture-pane", "run-shell \"echo >> '\(reached)'; sleep 1\""])
+                )
+                // Beside a hook the rows are read twice. The check ahead of the
+                // second read finds a pane respawned during the first.
                 let other = Task {
                     #expect(
-                        try await waitUntil { FileManager.default.fileExists(atPath: reached) })
+                        try await waitUntil {
+                            (try? String(contentsOfFile: reached, encoding: .utf8)) == "\n\n"
+                        })
                     try await server.respawn(program.pane, running: ["sleep", "616"])
                 }
                 await #expect(throws: TmuxError.staleServerValue) {
