@@ -1346,10 +1346,17 @@ struct ProgramTests {
     func respawnAheadOfTheStart() async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            // The start sets options ahead of the program, and the hook holds
+            // it back after the first.
+            let reached = directory.appendingPathComponent("reached").path
             try await server.run(
-                TmuxCommand("set-hook", ["-g", "after-set-option", #"run-shell "sleep 1""#]))
+                TmuxCommand(
+                    "set-hook",
+                    ["-g", "after-set-option", "run-shell \"touch '\(reached)'; sleep 1\""]))
             let other = Task {
-                #expect(try await waitUntil { try await server.panes().count == 2 })
+                #expect(try await waitUntil { FileManager.default.fileExists(atPath: reached) })
                 let pane = try #require(try await server.panes().last)
                 try await server.respawn(pane, running: ["sleep", "615"])
                 return pane.id
