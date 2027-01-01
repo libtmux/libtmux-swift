@@ -34,6 +34,66 @@ answer, ``TmuxError/connectionClosed``, because the pane is still there.
 
 ## Pick the cheapest one that answers the question
 
+**You start the program: own it.**
+``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+starts a program in a pane of its own, waits for it to end and removes the
+pane. `arguments` is the executable and its arguments, such as
+`["make", "test"]`; tmux executes them as they are, and no shell reads them.
+The answer is the program's exit status or the signal that ended it, read from
+tmux and not from the screen, with the newest rows it printed:
+
+```swift
+let result = try await server.runProgram(
+    arguments,
+    in: session,
+    timeout: .seconds(600)
+)
+if !result.exit.isSuccess {
+    print(result.output.lines.joined(separator: "\n"))
+}
+```
+
+A program that stays up runs in
+``Server/withProgram(_:in:startDirectory:environment:_:)``. The scope hands
+its body the running ``Program`` and ends the program when the body returns or
+throws, and when the task is cancelled:
+
+```swift
+let ready = try RegexPattern("ready")
+let exit = try await server.withProgram(arguments, in: session) { program in
+    _ = try await server.waitForOutput(in: program.pane, matching: [ready])
+    try await program.terminate()
+    return try await program.wait()
+}
+```
+
+Both need tmux 3.7 or newer, and an older daemon refuses them before a pane is
+made: <doc:PlatformSupport> lists the release each feature needs. The wait reads
+the pane's state on a timer, on every release. The exit status and signal are
+exact.
+
+The output is rows of the pane as tmux drew them, and not the bytes the program
+wrote: escape sequences are gone, and a line longer than the pane is wide
+continues on the next row. One read holds 1 MiB at most, and tmux discards the
+oldest rows above its `history-limit`. ``ProgramOutput/droppedLines`` says how
+many of the older rows are missing, exactly or as a lower bound. It is a lower
+bound on 3.7, where tmux does not count the rows it discards, and from 3.8 on
+when rows went that tmux does not count, as when somebody clears the scrollback
+or the program uses the alternate screen. The end of the output can be missing
+when the program exits right after writing. A process the program leaves behind
+is not waited for, and its terminal closes with the pane.
+
+Removing a pane throws away what tmux still holds for a command somebody piped
+it to with `pipe-pane`. The pane therefore stays until that command has read
+everything, for the rest of the timeout at most, or for 30 seconds when there is
+none.
+
+``Program/terminate(with:)`` signals the one process tmux started, and not its
+process group. The pane is removed by the process that made it: if that process
+dies first, the window stays in the session with the program in it. ``Program``
+lists the other cases in which a pane stays, and what tmux does not show from
+3.8 on about a pane that somebody respawned.
+
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so
 nothing is inferred from what the screen looks like:

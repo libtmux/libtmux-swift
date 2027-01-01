@@ -95,6 +95,11 @@ struct VersionCheckRuleTests {
             Support.Versions.interpret(
                 probe: reply("unknown command: libtmux-version-other-3.4\n"), marker: marker)
                 == .failed("unknown command: libtmux-version-other-3.4"))
+        // A daemon that was held up leaves the version out.
+        #expect(
+            Support.Versions.interpret(
+                probe: reply("unknown command: libtmux-version-abc-\n"), marker: marker)
+                == .cutShort)
         // A successful exit carries no answer.
         #expect(
             Support.Versions.interpret(probe: reply("", exit: 0), marker: marker)
@@ -297,6 +302,57 @@ struct VersionCheckDispatchTests {
         #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7b"))
     }
 
+    @Test("a daemon that was held up is asked again, and is not taken for another")
+    func heldUpDaemonIsAskedAgain() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        _ = try await server.run(TmuxCommand("list-sessions"))
+        // The fence is refused, and the question that follows is not answered.
+        await script.holdUp(5)
+        #expect(try await server.run(TmuxCommand("new-session", ["-d"])).isSuccess)
+        #expect(await script.ran("new-session"))
+        #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7"))
+
+        // The question is answered each time, and the fence is refused again.
+        await script.holdUpFences(3)
+        #expect(try await server.run(TmuxCommand("new-window", ["-d"])).isSuccess)
+        #expect(await script.ran("new-window"))
+
+        // One that never answers is reported as that, and nothing ran.
+        await script.holdUp(.max)
+        await #expect(throws: Support.Versions.heldUp) {
+            try await server.run(TmuxCommand("kill-session"))
+        }
+        #expect(await script.ran("kill-session") == false)
+    }
+
+    @Test("a daemon that refuses every fence is given up on")
+    func fencesWithoutAnEnd() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        _ = try await server.run(TmuxCommand("list-sessions"))
+        // Each question between the fences is answered with the same release.
+        await script.holdUpFences(200)
+        await #expect(throws: Support.Versions.heldUp) {
+            try await server.run(TmuxCommand("kill-session"))
+        }
+        #expect(await script.ran("kill-session") == false)
+    }
+
+    @Test("a flag the daemon does not know has its release read again")
+    func unknownFlagIsNotAnAnswer() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        let command = TmuxCommand("display-message", ["-p", "-l", "text"])
+        #expect(try await server.run(command).isSuccess)
+        await script.replaceDaemon(with: "3.3a")
+        // tmux reads every command before it runs the fence.
+        let reply = try await server.run(command)
+        #expect(reply.errorText == "command display-message: unknown flag -l")
+        #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.3a"))
+        #expect(await script.calls.filter { $0.contains("-l") }.count == 3)
+    }
+
     @Test("a daemon that exits after the check is not restarted by the checked client")
     func vanishedDaemonIsNotRestarted() async throws {
         let script = VersionScript(daemon: "3.4", executable: "3.4")
@@ -319,6 +375,8 @@ actor VersionScript: ProcessTransport {
     private let executable: String
     private(set) var calls: [[String]] = []
     private var ranCommands: [String] = []
+    private var cutShort = 0
+    private var refusedFences = 0
 
     init(daemon: String?, executable: String) {
         self.daemon = daemon
@@ -327,6 +385,15 @@ actor VersionScript: ProcessTransport {
 
     func replaceDaemon(with release: String) { daemon = release }
     func removeDaemon() { daemon = nil }
+    /// Cuts the next answers short, as a daemon that was not scheduled does.
+    func holdUp(_ answers: Int) { cutShort = answers }
+    /// Cuts the next fences short and answers what is asked between them.
+    func holdUpFences(_ count: Int) { refusedFences = count }
+    private func isHeldUp() -> Bool {
+        guard cutShort > 0 else { return false }
+        cutShort -= 1
+        return true
+    }
     func ran(_ command: String) -> Bool { ranCommands.contains(command) }
 
     func run(
@@ -347,15 +414,21 @@ actor VersionScript: ProcessTransport {
             if daemon == "3.1c" {
                 return reply("", "command run-shell: unknown flag -C\n", exit: 1)
             }
+            let version = isHeldUp() ? "" : daemon
             return reply(
                 "",
-                "unknown command: \(arguments[probe + 1].replacingOccurrences(of: "#{version}", with: daemon))\n",
+                "unknown command: \(arguments[probe + 1].replacingOccurrences(of: "#{version}", with: version))\n",
                 exit: 1)
         }
         guard let fence = arguments.firstIndex(of: "if-shell") else {
             return daemon == nil ? absent : reply()
         }
         let live = arguments.contains("-N")
+        // The flag came with 3.4, and tmux reads every command of a batch
+        // before it runs the first.
+        if daemon == "3.3a", arguments.contains("display-message"), arguments.contains("-l") {
+            return reply("", "command display-message: unknown flag -l\n", exit: 1)
+        }
         guard let daemon else {
             if live { return absent }
             ranCommands.append(contentsOf: arguments[(fence + 6)...])
@@ -364,7 +437,9 @@ actor VersionScript: ProcessTransport {
         }
         let condition = arguments[fence + 2]
         let marker = arguments[fence + 4]
-        guard condition == "#{==:#{version},\(daemon)}" else {
+        let refused = refusedFences > 0
+        if refused { refusedFences -= 1 }
+        guard condition == "#{==:#{version},\(daemon)}", !refused, !isHeldUp() else {
             return reply("", "unknown command: \(marker)\n", exit: 1)
         }
         ranCommands.append(contentsOf: arguments[(fence + 6)...])
@@ -553,6 +628,7 @@ struct VersionCheckLaneTests {
             // Sentinels the refused calls must leave exactly as they found them.
             try await daemon.tmux(["set-option", "-g", "@sentinel", "kept"])
             try await daemon.tmux(["set-buffer", "-b", "sentinel", "kept"])
+            let panes = try await daemon.tmux(["list-panes", "-a", "-F", "#{pane_id}"]).text
             func refused<T: Sendable>(_ operation: () async throws -> T) async -> Bool {
                 do {
                     _ = try await operation()
@@ -587,8 +663,21 @@ struct VersionCheckLaneTests {
             #expect(await refused { try await server.snapshot() })
             #expect(
                 await refused { try await server.connected(attachingTo: "anchor") { _, _ in 0 } })
+            // A program is refused before its pane is made. The session is
+            // spelled by hand, because the library reads none from this daemon.
+            let anchor = Session(
+                id: "$0", name: "anchor", windowCount: 1, isAttached: false, createdAt: 0,
+                incarnation: ServerIncarnation(
+                    endpoint: server.endpoint, socketPath: daemon.socket, processID: 1,
+                    startedAt: 0))
+            #expect(await refused { try await server.runProgram(["true"], in: anchor) })
+            #expect(
+                await refused {
+                    try await server.withProgram(["sleep", "600"], in: anchor) { _ in }
+                })
             // The raw native view shows nothing was done.
             #expect(try await daemon.sessionNames() == ["anchor"])
+            #expect(try await daemon.tmux(["list-panes", "-a", "-F", "#{pane_id}"]).text == panes)
             #expect(try await daemon.tmux(["show-options", "-gv", "@sentinel"]).text == "kept\n")
             #expect(try await daemon.tmux(["show-buffer", "-b", "sentinel"]).text == "kept")
             #expect(

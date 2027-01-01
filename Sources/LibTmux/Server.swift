@@ -210,6 +210,18 @@ import Foundation
 /// - Clear the scrollback: ``Server/clearHistory(_:)``
 /// - Set the title: ``Server/setTitle(_:of:)``
 ///
+/// **Running a program.** Start a program from its arguments in a pane made for it; no shell reads
+/// them. One call runs the program to its end and returns its exit status or signal with the newest
+/// rows it printed. A scope hands you the running ``Program`` to wait on, read and end, and to type
+/// into through its pane. Both remove the pane when they return or throw, also when the task is
+/// cancelled. Both need tmux 3.7 or newer.
+///
+/// - Run a program to its end:
+///   ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
+/// - Own a program for a scope: ``Server/withProgram(_:in:startDirectory:environment:_:)``
+/// - While it runs: ``Program/wait(timeout:)``, ``Program/output(maximumLines:)``,
+///   ``Program/terminate(with:)``, ``Program/pane``
+///
 /// **Things that need a terminal.** None. Menus, popups, prompts, and key bindings need an attached
 /// client to mean anything, so this type leaves them out. Detaching acts on clients the server
 /// already holds and needs no terminal of its own, and a connected scope attaches a control-mode
@@ -463,8 +475,19 @@ public struct Server: Sendable, Hashable {
         _ command: TmuxCommand,
         perStreamOutputLimit: Int
     ) async throws(TmuxError) -> TmuxReply {
+        try await runIsolated(
+            command, requiring: [], perStreamOutputLimit: perStreamOutputLimit)
+    }
+
+    /// - Parameter features: what the command needs of the daemon it reaches.
+    func runIsolated(
+        _ command: TmuxCommand,
+        requiring features: [TmuxFeature],
+        perStreamOutputLimit: Int
+    ) async throws(TmuxError) -> TmuxReply {
         try await runtime.run(
             rawArguments: command.argumentVector,
+            requiring: features,
             perStreamOutputLimit: perStreamOutputLimit
         )
     }
@@ -768,8 +791,12 @@ actor ServerRuntime {
         self.checkingVersions = checkingVersions
     }
 
+    /// - Parameter features: what the command needs of the daemon. They are
+    ///   checked against the release each batch is fenced to, so a daemon that
+    ///   replaced the first one is checked too.
     func run(
         rawArguments: [String],
+        requiring features: [TmuxFeature] = [],
         perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
     ) async throws(TmuxError) -> TmuxReply {
         guard perStreamOutputLimit >= 0 else {
@@ -780,6 +807,7 @@ actor ServerRuntime {
             return try await send(rawArguments, perStreamOutputLimit: perStreamOutputLimit)
         }
         var retried = false
+        var refused: (release: ServerVersion, times: Int)?
         while true {
             if rawArguments == ["kill-server"], daemonVersion == nil {
                 if let daemon = try await probeDaemon() {
@@ -794,6 +822,7 @@ actor ServerRuntime {
             }
             let (checked, live) = try await checkVersion()
             try TmuxCommandGuard.check(rawArguments, against: checked)
+            for feature in features { try feature.require(checked) }
             let marker = Support.Versions.makeMarker()
             let fenced = Support.Versions.fence(rawArguments, to: checked, marker: marker)
             try requireTmuxCommandFits(fenced)
@@ -804,13 +833,25 @@ actor ServerRuntime {
                 perStreamOutputLimit: perStreamOutputLimit
             )
             if Support.Versions.isRefusal(reply, marker: marker) {
-                // Nothing ran. The daemon is not the one that was checked,
-                // so ask the endpoint again; a replacement that is too old
-                // is refused there, and one that keeps changing is reported.
+                // Nothing ran, so ask the endpoint again. A replacement that is
+                // too old is refused there, and one that keeps changing is
+                // reported. The same release again is a daemon that was held up
+                // while it read the fence, not another daemon.
                 daemonVersion = nil
-                guard !retried else { throw .serverRestarted }
+                let times = (refused?.times ?? 0) + 1
+                if let refused, refused.release != checked { throw .serverRestarted }
+                guard times < Support.Versions.heldUpAttempts else {
+                    throw Support.Versions.heldUp
+                }
+                refused = (checked, times)
                 retried = true
                 continue
+            }
+            if live, Support.Versions.isUnknownFlag(reply) {
+                // tmux reads every command before it runs the fence, so an
+                // older release that replaced the daemon says this instead.
+                daemonVersion = nil
+                if try await checkVersion().version != checked { continue }
             }
             if live, !retried, Support.Versions.isAbsentEndpoint(reply) {
                 // The checked daemon exited. Nothing ran; check what is
@@ -938,20 +979,24 @@ actor ServerRuntime {
     }
 
     private func probeDaemonOnce() async throws(TmuxError) -> ServerVersion? {
-        let marker = Support.Versions.makeMarker()
-        let reply = try await send(
-            Support.Versions.probeArguments(marker: marker),
-            perStreamOutputLimit: defaultTmuxReplyByteLimit
-        )
-        switch Support.Versions.interpret(probe: reply, marker: marker) {
-        case let .version(token): return try Support.Versions.requireCore(token)
-        case .predatesProbe:
-            throw .unsupportedTmuxVersion(
-                reported: "older than 3.2", required: "\(TmuxVersion.coreMinimum)",
-                operation: "any command")
-        case .absent, .clientRejectsFlag: return nil
-        case let .failed(reason): throw .invocationFailed(reason: reason)
+        for _ in 1...Support.Versions.heldUpAttempts {
+            let marker = Support.Versions.makeMarker()
+            let reply = try await send(
+                Support.Versions.probeArguments(marker: marker),
+                perStreamOutputLimit: defaultTmuxReplyByteLimit
+            )
+            switch Support.Versions.interpret(probe: reply, marker: marker) {
+            case let .version(token): return try Support.Versions.requireCore(token)
+            case .predatesProbe:
+                throw .unsupportedTmuxVersion(
+                    reported: "older than 3.2", required: "\(TmuxVersion.coreMinimum)",
+                    operation: "any command")
+            case .absent, .clientRejectsFlag: return nil
+            case .cutShort: continue
+            case let .failed(reason): throw .invocationFailed(reason: reason)
+            }
         }
+        throw Support.Versions.heldUp
     }
 
     private func send(

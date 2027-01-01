@@ -18,6 +18,48 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)`
+  runs a program from its arguments in a pane of its own, with no shell reading
+  them, and returns a `ProgramResult`: the `ProgramExit` status or
+  `ProgramSignal` it ended with and the newest rows it printed.
+  `Server.withProgram(_:in:startDirectory:environment:_:)` hands a scope the
+  running `Program` to wait on, read and end. Both need tmux 3.7 or newer and
+  throw `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` on an
+  older daemon before a pane is made.
+
+  Both remove the program's pane when they return, throw or are cancelled,
+  once a command it is piped to has read everything or the timeout has passed,
+  or 30 seconds without one. The pane stays only when tmux was held up so that
+  it never finished an answer about it or never named the process it started,
+  and the call throws then. A pane somebody respawned is no longer the
+  program's and is left alone. From 3.8 tmux does not show a respawn with the
+  same command, or with none, once that has ended or closed its terminal, and
+  3.8 itself does not show one with `-E`: such a pane is read and removed as the
+  program's.
+
+  The output is rows of the pane, at most 1 MiB of them, and its end can be
+  missing when the program exits right after writing. `ProgramOutput` says how
+  many older rows are missing: exactly when tmux counted every row that went,
+  and as a lower bound otherwise, always on tmux 3.7. A process the program
+  leaves behind is not waited for. (#142)
+
+### Fixed
+
+- **Breaking.** A command sent to a tmux 3.7 or newer server that was held up
+  for 100 ms is sent again, up to 20 times, and then throws
+  `TmuxError.invocationFailed(reason:)`. It threw `TmuxError.serverRestarted`
+  although the server was the same one. (#142)
+- **Breaking.** A command that is up to 16 bytes longer than tmux can send
+  throws `TmuxError.commandTooLarge(actualBytes:maximumBytes:)`. It threw
+  `TmuxError.invocationFailed(reason:)` after tmux had failed to send it. (#142)
+- A call that an older daemon cannot read, because that daemon replaced the one
+  whose release was checked, throws
+  `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` when the
+  older release lacks what the call needs. It went on failing with tmux's
+  `unknown flag` until another call had read the release again. (#142)
+
 ## [0.1.2-alpha.2] - 2026-12-06
 
 ### Development

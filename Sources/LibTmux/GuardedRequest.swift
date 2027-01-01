@@ -203,7 +203,7 @@ struct GuardedRequest: Sendable {
         return TmuxCommand("if-shell", arguments)
     }
 
-    private static func incarnationCondition(
+    static func incarnationCondition(
         _ incarnation: ServerIncarnation
     ) -> FormatCondition {
         let identity = FormatCondition.all(

@@ -137,6 +137,39 @@ extension Support {
                     "ControlSession.send(_:)",
                 ],
                 commands: [Command("select-layout")]),
+            Capability(
+                id: "program-argv",
+                name: "Literal program arguments",
+                summary:
+                    "Start a program in a pane from an executable and arguments no shell reads.",
+                since: "3.7", except: [], handling: .refuse, error: unsupported,
+                apis: [
+                    "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
+                    "Server.withProgram(_:in:startDirectory:environment:_:)",
+                ],
+                commands: [Command("respawn-pane", "-k")]),
+            Capability(
+                id: "program-owned",
+                name: "Owned programs",
+                summary:
+                    "Run a program in a pane the call creates until it ends, report its exit "
+                    + "status or signal and a bounded part of its output, end it on request, "
+                    + "and remove the pane.",
+                since: "3.7", except: [], handling: .refuse, error: unsupported,
+                apis: [
+                    "Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)",
+                    "Server.withProgram(_:in:startDirectory:environment:_:)",
+                    "Program.wait(timeout:)",
+                    "Program.output(maximumLines:)",
+                    "Program.terminate(with:)",
+                ],
+                commands: [
+                    Command("if-shell", "-F", "-t"), Command("new-window", "-P", "-F"),
+                    Command("list-panes", "-a", "-F"), Command("set-option", "-p", "-F"),
+                    Command("respawn-pane", "-k"), Command("display-message", "-p", "-l"),
+                    Command("capture-pane", "-p", "-S", "-E"), Command("run-shell", "-b", "-t"),
+                    Command("kill-pane"),
+                ]),
         ]
 
         static let workarounds: [Workaround] = [

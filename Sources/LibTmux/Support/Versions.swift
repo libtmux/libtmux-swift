@@ -86,6 +86,22 @@ extension Support {
                 }
         }
 
+        // MARK: A daemon that is held up
+
+        /// How often a question is put to a daemon that did not finish the
+        /// answer.
+        ///
+        /// From 3.7 tmux gives up on a format 100 ms after it began one, exits
+        /// with status 0 and leaves out what it had not reached. A daemon that
+        /// is not scheduled for that long therefore answers a question it could
+        /// have answered in full, and does so the next time.
+        /// https://github.com/tmux/tmux/blob/3.7/format.c#L124-L125
+        static let heldUpAttempts = 20
+
+        /// What is thrown when no attempt was answered in full.
+        static let heldUp = TmuxError.invocationFailed(
+            reason: "tmux was held up and did not finish its answer")
+
         // MARK: Probe
 
         /// A command name no tmux knows, unique to one dispatch.
@@ -116,6 +132,8 @@ extension Support {
             /// reached a daemon. It says nothing about the daemon; the
             /// executable's own release is the answer.
             case clientRejectsFlag
+            /// The daemon was held up and gave the format up before its version.
+            case cutShort
             case absent
             case failed(String)
         }
@@ -124,7 +142,8 @@ extension Support {
             let prefix = "unknown command: \(marker)-"
             let lines = reply.errorText.split(separator: "\n", omittingEmptySubsequences: true)
             if reply.exitCode == 1, let line = lines.first(where: { $0.hasPrefix(prefix) }) {
-                return .version(String(line.dropFirst(prefix.count)))
+                let token = String(line.dropFirst(prefix.count))
+                return token.isEmpty ? .cutShort : .version(token)
             }
             if isAbsentEndpoint(reply) { return .absent }
             if reply.exitCode != 0, reply.errorText.contains("unknown option -- N") {
@@ -192,6 +211,15 @@ extension Support {
         static func isRefusal(_ reply: TmuxReply, marker: String) -> Bool {
             reply.errorText.split(separator: "\n").contains("unknown command: \(marker)")
                 || (reply.exitCode != 0 && isTooOldForClient(reply.errorText))
+        }
+
+        /// Nothing ran: the daemon could not read the commands, because one
+        /// has a flag it does not know.
+        static func isUnknownFlag(_ reply: TmuxReply) -> Bool {
+            reply.exitCode != 0
+                && reply.errorText.split(separator: "\n").contains {
+                    $0.hasPrefix("command ") && $0.contains(": unknown flag -")
+                }
         }
 
         static func isTooOldForClient(_ text: String) -> Bool {

@@ -8,11 +8,15 @@ import Foundation
 enum TmuxFeature: Sendable {
     case controlConnection
     case namedBufferEditing
+    case programArguments
+    case ownedProgram
 
     var operation: String {
         switch self {
         case .controlConnection: "library-managed control-mode connections"
         case .namedBufferEditing: "named buffer deletion and rename"
+        case .programArguments: "starting a program from its arguments"
+        case .ownedProgram: "running a program in a pane the library owns"
         }
     }
 
@@ -22,6 +26,8 @@ enum TmuxFeature: Sendable {
         switch self {
         case .controlConnection: Support.Capabilities.capability("control-mode").minimum
         case .namedBufferEditing: Support.Capabilities.capability("buffer-delete-named").minimum
+        case .programArguments: Support.Capabilities.capability("program-argv").minimum
+        case .ownedProgram: Support.Capabilities.capability("program-owned").minimum
         }
     }
 

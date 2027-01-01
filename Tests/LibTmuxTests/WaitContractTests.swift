@@ -10,11 +10,12 @@ import TmuxFixture
     import Glibc
 #endif
 
-/// A control client of the server under test that is stopped, not closed.
+/// A control client of the server under test, attached until it is released.
 ///
-/// tmux stays up until every client has left, so a stopped client keeps the
-/// server alive through a `kill-server` for as long as it is held.
-private final class StoppedControlClient: @unchecked Sendable {
+/// tmux stays up until every client has left, so a client that is stopped,
+/// not closed, keeps the server alive through a `kill-server` for as long as
+/// it is held.
+final class StoppedControlClient: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
 
@@ -31,6 +32,10 @@ private final class StoppedControlClient: @unchecked Sendable {
 
     func release() {
         kill(process.processIdentifier, SIGCONT)
+        // A control client leaves when its input ends. `SIGTERM` alone is not
+        // enough while the server is up: the test runner on Linux starts the
+        // client with that signal blocked.
+        try? input.fileHandleForWriting.close()
         process.terminate()
         process.waitUntilExit()
     }

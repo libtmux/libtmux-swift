@@ -882,6 +882,9 @@ Most refusals throw `TmuxError.unsupportedTmuxVersion`.
 - **Connected mode** needs tmux 3.7 or newer: `Server.connected(attachingTo:_:)`,
   `Server.using(_:_:)` with a connected mode, and
   `Server.withControlMode(attachingTo:_:)`.
+- **Program runs** need tmux 3.7 or newer:
+  `Server.runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)`
+  and `Server.withProgram(_:in:startDirectory:environment:_:)`.
 - **JSON layouts** need tmux 3.8 or newer, and throw `TmuxError.invocationFailed`
   below it.
 - **The rest** (buffers, `break-pane` names, `split-window -p`, the clipboard
