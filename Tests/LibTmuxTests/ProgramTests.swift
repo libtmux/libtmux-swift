@@ -1366,6 +1366,34 @@ struct ProgramTests {
         }
     }
 
+    @Test("rows are not counted in a pane somebody respawned while they were read")
+    func respawnWhileRowsAreRead() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let reached = directory.appendingPathComponent("reached").path
+            try await server.withProgram(
+                ["/bin/sh", "-c", "seq 1 100; exec sleep 600"], in: session
+            ) { program in
+                _ = try await waitUntil { try await program.output().lines.count == 100 }
+                try await server.run(
+                    TmuxCommand(
+                        "set-hook",
+                        ["-g", "after-capture-pane", "run-shell \"touch '\(reached)'; sleep 1\""]))
+                let other = Task {
+                    #expect(
+                        try await waitUntil { FileManager.default.fileExists(atPath: reached) })
+                    try await server.respawn(program.pane, running: ["sleep", "616"])
+                }
+                await #expect(throws: TmuxError.staleServerValue) {
+                    try await program.output()
+                }
+                try await other.value
+            }
+        }
+    }
+
     @Test("a program that closed its terminal and ignores SIGHUP is still reached by a signal")
     func signalWithoutATerminal() async throws {
         try await withTmuxServer { server in

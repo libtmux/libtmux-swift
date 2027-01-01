@@ -883,6 +883,7 @@ extension Server {
         maximumLines: Int
     ) async throws(TmuxError) -> ProgramOutput {
         let id = pane.id.rawValue
+        let holds = ProgramFence.holds(processID, of: pane.incarnation)
         for _ in 1...Support.Versions.heldUpAttempts {
             // One invocation reads the rows and the scrollback's length, so
             // the count of rows left out belongs to the rows returned. The
@@ -893,7 +894,7 @@ extension Server {
                 ["capture-pane", "-p", "-t", id, "-S", "-\(scrollback)", "-E", "-"],
                 [
                     "display-message", "-p", "-t", id,
-                    request.row("history", ProgramHistory.formats),
+                    request.row("history", ProgramHistory.formats + [holds.text]),
                 ],
             ]
             let answer = try await programAnswer(
@@ -901,7 +902,10 @@ extension Server {
                 perStreamOutputLimit: Self.captureOutputByteLimit)
             guard answer.isFinished else { throw answer.failure(of: "capture-pane") }
             guard let row = answer.row("history") else { continue }
-            let history = try ProgramHistory(row.fields)
+            // A hook of the user's can hold the count back until somebody has
+            // respawned the pane.
+            guard row.fields.last == "1" else { throw .staleServerValue }
+            let history = try ProgramHistory(row.fields.dropLast())
             // tmux prints a row for each it was asked for. Fewer are the
             // screen alone, from a server that was held up while it read how
             // far back to start, and more are what a hook of the user's
@@ -1186,7 +1190,8 @@ private struct ProgramHistory {
     /// before 3.8 knows no such format, and none counts without a scrollback.
     private let discarded: Int?
 
-    init(_ fields: [String]) throws(TmuxError) {
+    init(_ fields: some Collection<String>) throws(TmuxError) {
+        let fields = Array(fields)
         guard fields.count == Self.formats.count, let size = Int(fields[0]),
             let height = Int(fields[1]), size >= 0, height >= 0
         else {
