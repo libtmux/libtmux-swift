@@ -676,6 +676,54 @@ struct ProgramTests {
         }
     }
 
+    @Test("a program is not started for a task that was cancelled before the call")
+    func cancelledBeforeTheStart() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let sent = directory.appendingPathComponent("sent")
+            let noting = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory, #"case "$*" in *libtmux-program-*) : > '\#(sent.path)';; esac"#))
+            _ = try await noting.sessions()
+            let owner = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return try await noting.runProgram(["sleep", "600"], in: session)
+            }
+            await #expect(throws: TmuxError.cancelled) { try await owner.value }
+            #expect(!FileManager.default.fileExists(atPath: sent.path))
+            #expect(try await server.panes().count == 1)
+        }
+    }
+
+    @Test(
+        "a program is not started for a task that was cancelled ahead of the launch",
+        arguments: ["after-new-window", "after-set-option"])
+    func cancelledAheadOfTheLaunch(_ hook: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let reached = directory.appendingPathComponent("reached").path
+            let ran = directory.appendingPathComponent("ran").path
+            // The hook holds the start back ahead of the program.
+            try await server.run(
+                TmuxCommand(
+                    "set-hook", ["-g", hook, "run-shell \"touch '\(reached)'; sleep 1\""]))
+            let owner = Task {
+                try await server.runProgram(
+                    ["/bin/sh", "-c", #": > "$1"; exec sleep 600"#, "sh", ran], in: session)
+            }
+            #expect(try await waitUntil { FileManager.default.fileExists(atPath: reached) })
+            owner.cancel()
+            await #expect(throws: TmuxError.cancelled) { try await owner.value }
+            #expect(!FileManager.default.fileExists(atPath: ran))
+            #expect(try await server.panes().count == 1)
+        }
+    }
+
     @Test("a pane somebody respawned before the program started is left to them")
     func respawnedBeforeTheStart() async throws {
         try await withTmuxServer { server in

@@ -360,7 +360,8 @@ extension Server {
     /// ``Program`` lists. Nothing else in the session is changed.
     ///
     /// Cancelling the task ends the program and removes the pane, and the call
-    /// throws ``TmuxError/cancelled``.
+    /// throws ``TmuxError/cancelled``. A task that is cancelled before the
+    /// program was launched does not launch it.
     ///
     /// The call needs tmux 3.7 or newer and is refused on an older daemon
     /// before it creates anything.
@@ -447,6 +448,8 @@ extension Server {
     /// ended two seconds later, and its pane is removed before this call
     /// returns. Cancelling the task that called this does the same once `body`
     /// has thrown, which a suspended ``Program/wait(timeout:)`` does at once.
+    /// A task that is cancelled before the program was launched does not launch
+    /// it, and `body` does not run.
     ///
     /// An error `body` throws is rethrown as it is. An error from removing the
     /// pane is thrown only when `body` returned.
@@ -489,10 +492,11 @@ extension Server {
 
     /// Creates the pane and starts the program in it.
     ///
-    /// The two steps run in a task of their own. A tmux client that is stopped
-    /// by cancellation can leave the window it asked for behind with nothing
-    /// holding its ID, so the steps finish, and a caller that was cancelled
-    /// meanwhile gets the pane removed.
+    /// The steps run in a task of their own. A tmux client that is stopped by
+    /// cancellation can leave the window it asked for behind with nothing
+    /// holding its ID, so a step that has begun finishes. A caller that was
+    /// cancelled meanwhile gets the pane removed, and no program is started
+    /// for one that was cancelled before the launch.
     func startProgram(
         _ arguments: [String],
         in session: Session,
@@ -504,9 +508,14 @@ extension Server {
         launch += ["--"] + (try Self.programCommand(arguments))
 
         let server = self
-        let started = await Task {
-            await server.acquiredProgram(launch, in: session)
-        }.value
+        let cancellation = ProgramCancellation()
+        let started = await withTaskCancellationHandler {
+            await Task { [launch] in
+                await server.acquiredProgram(launch, in: session, unless: cancellation)
+            }.value
+        } onCancel: {
+            cancellation.cancel()
+        }
         let program = try started.get()
         guard !Task.isCancelled else {
             _ = await program.release()
@@ -517,10 +526,12 @@ extension Server {
 
     private func acquiredProgram(
         _ launch: [String],
-        in session: Session
+        in session: Session,
+        unless cancellation: ProgramCancellation
     ) async -> Result<Program, TmuxError> {
         do {
-            return .success(try await acquireProgram(launch, in: session))
+            return .success(
+                try await acquireProgram(launch, in: session, unless: cancellation))
         } catch {
             return .failure(error)
         }
@@ -530,9 +541,10 @@ extension Server {
     ///   flags, `--` and the program.
     private func acquireProgram(
         _ launch: [String],
-        in session: Session
+        in session: Session,
+        unless cancellation: ProgramCancellation
     ) async throws(TmuxError) -> Program {
-        let (pane, mark) = try await waitingPane(in: session)
+        let (pane, mark) = try await waitingPane(in: session, unless: cancellation)
         let waiting = ProgramFence.pane(pane.id, waitingFor: mark, of: session.incarnation)
         do {
             try await keepPaneOfEndedProgram(pane.id, fencedBy: waiting)
@@ -541,7 +553,7 @@ extension Server {
             throw error
         }
         let processID = try await launchedProcess(
-            launch, in: pane.id, waitingFor: mark, fencedBy: waiting)
+            launch, in: pane.id, waitingFor: mark, fencedBy: waiting, unless: cancellation)
         return Program(server: self, pane: pane, processID: processID)
     }
 
@@ -559,7 +571,8 @@ extension Server {
     ///
     /// - Returns: the pane, and the mark.
     private func waitingPane(
-        in session: Session
+        in session: Session,
+        unless cancellation: ProgramCancellation
     ) async throws(TmuxError) -> (Pane, String) {
         var request = ProgramRequest()
         let isWaiting = ProgramFence.isWaiting(for: request.mark)
@@ -576,7 +589,8 @@ extension Server {
         var failure: TmuxError
         do {
             let answer = try await programAnswer(
-                to: request, fencedBy: fence, requiring: [.ownedProgram, .programArguments])
+                to: request, fencedBy: fence, requiring: [.ownedProgram, .programArguments],
+                unless: cancellation)
             row = answer.rows.first { $0.fields.first == "1" }
             failure = .invocationFailed(reason: answer.reason)
         } catch {
@@ -692,7 +706,8 @@ extension Server {
         _ launch: [String],
         in id: PaneID,
         waitingFor mark: String,
-        fencedBy waiting: ProgramFence
+        fencedBy waiting: ProgramFence,
+        unless cancellation: ProgramCancellation
     ) async throws(TmuxError) -> Int {
         let target = id.rawValue
         let server = waiting.incarnation
@@ -712,7 +727,7 @@ extension Server {
         var failure = Support.Versions.heldUp
         do {
             let answer = try await programAnswer(
-                to: request, fencedBy: waiting)
+                to: request, fencedBy: waiting, unless: cancellation)
             own = ProgramStart(answer.row("start"))
             if !answer.isFinished { failure = .invocationFailed(reason: answer.reason) }
         } catch {
@@ -1214,10 +1229,13 @@ extension Server {
     /// refusal counts only when tmux read the whole condition and found it
     /// false, and the commands run only when it read the whole condition and
     /// found it true. Between the two, nothing has run and tmux is asked again.
+    ///
+    /// - Parameter cancellation: what keeps the request from being sent.
     private func programAnswer(
         to request: ProgramRequest,
         fencedBy fence: ProgramFence,
         requiring features: [TmuxFeature] = [],
+        unless cancellation: ProgramCancellation? = nil,
         perStreamOutputLimit: Int = defaultTmuxReplyByteLimit
     ) async throws(TmuxError) -> ProgramAnswer {
         let incarnation = try expectedIncarnation([fence.incarnation])
@@ -1243,6 +1261,7 @@ extension Server {
         }
         let command = TmuxCommand("if-shell", check + commands)
         for _ in 1...Support.Versions.heldUpAttempts {
+            if cancellation?.isCancelled == true { throw .cancelled }
             let reply = try await runIsolated(
                 command, requiring: features, perStreamOutputLimit: perStreamOutputLimit)
             let refusals = reply.errorText.split(separator: "\n")
@@ -1253,6 +1272,17 @@ extension Server {
         }
         throw Support.Versions.heldUp
     }
+}
+
+/// Whether the task that asked for a program was cancelled, for the task that
+/// starts it.
+private final class ProgramCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func cancel() { lock.withLock { cancelled = true } }
 }
 
 /// The commands one tmux client is given for a program, and the rows they
