@@ -213,6 +213,15 @@ extension Support {
                 || (reply.exitCode != 0 && isTooOldForClient(reply.errorText))
         }
 
+        /// Nothing ran: the daemon could not read the commands, because one
+        /// has a flag it does not know.
+        static func isUnknownFlag(_ reply: TmuxReply) -> Bool {
+            reply.exitCode != 0
+                && reply.errorText.split(separator: "\n").contains {
+                    $0.hasPrefix("command ") && $0.contains(": unknown flag -")
+                }
+        }
+
         static func isTooOldForClient(_ text: String) -> Bool {
             text.contains("server version is too old for client")
         }

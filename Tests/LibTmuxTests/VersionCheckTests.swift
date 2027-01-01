@@ -326,6 +326,20 @@ struct VersionCheckDispatchTests {
         #expect(await script.ran("kill-session") == false)
     }
 
+    @Test("a flag the daemon does not know has its release read again")
+    func unknownFlagIsNotAnAnswer() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        let command = TmuxCommand("display-message", ["-p", "-l", "text"])
+        #expect(try await server.run(command).isSuccess)
+        await script.replaceDaemon(with: "3.3a")
+        // tmux reads every command before it runs the fence.
+        let reply = try await server.run(command)
+        #expect(reply.errorText == "command display-message: unknown flag -l")
+        #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.3a"))
+        #expect(await script.calls.filter { $0.contains("-l") }.count == 3)
+    }
+
     @Test("a daemon that exits after the check is not restarted by the checked client")
     func vanishedDaemonIsNotRestarted() async throws {
         let script = VersionScript(daemon: "3.4", executable: "3.4")
@@ -397,6 +411,11 @@ actor VersionScript: ProcessTransport {
             return daemon == nil ? absent : reply()
         }
         let live = arguments.contains("-N")
+        // The flag came with 3.4, and tmux reads every command of a batch
+        // before it runs the first.
+        if daemon == "3.3a", arguments.contains("display-message"), arguments.contains("-l") {
+            return reply("", "command display-message: unknown flag -l\n", exit: 1)
+        }
         guard let daemon else {
             if live { return absent }
             ranCommands.append(contentsOf: arguments[(fence + 6)...])

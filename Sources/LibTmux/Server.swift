@@ -847,6 +847,12 @@ actor ServerRuntime {
                 retried = true
                 continue
             }
+            if live, Support.Versions.isUnknownFlag(reply) {
+                // tmux reads every command before it runs the fence, so an
+                // older release that replaced the daemon says this instead.
+                daemonVersion = nil
+                if try await checkVersion().version != checked { continue }
+            }
             if live, !retried, Support.Versions.isAbsentEndpoint(reply) {
                 // The checked daemon exited. Nothing ran; check what is
                 // there now (or the executable that would start a daemon).

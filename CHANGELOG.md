@@ -50,6 +50,11 @@ products, such as documentation, CI and release tooling, are listed here.
 - A command that is up to 16 bytes longer than tmux can send throws
   `TmuxError.commandTooLarge(actualBytes:maximumBytes:)`. It threw
   `TmuxError.invocationFailed(reason:)` after tmux had failed to send it. (#142)
+- A call that an older daemon cannot read, because that daemon replaced the one
+  whose release was checked, throws
+  `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` when the
+  older release lacks what the call needs. It went on failing with tmux's
+  `unknown flag` until another call had read the release again. (#142)
 
 ## [0.1.2-alpha.2] - 2026-12-06
 
