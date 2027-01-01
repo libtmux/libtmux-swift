@@ -29,13 +29,15 @@ products, such as documentation, CI and release tooling, are listed here.
   throw `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` on an
   older daemon before a pane is made.
 
-  Both remove the program's pane when they return, throw or are cancelled. The
-  pane stays only when tmux was held up so that it never finished an answer
-  about it or never named the process it started, and the call throws then. A
-  pane somebody respawned is no longer the program's and is left alone. From
-  3.8 tmux does not show a respawn with the same command, or with none, once
-  that has ended or closed its terminal, and 3.8 itself does not show one with
-  `-E`: such a pane is read and removed as the program's.
+  Both remove the program's pane when they return, throw or are cancelled,
+  once a command it is piped to has read everything or the timeout has passed,
+  or 30 seconds without one. The pane stays only when tmux was held up so that
+  it never finished an answer about it or never named the process it started,
+  and the call throws then. A pane somebody respawned is no longer the
+  program's and is left alone. From 3.8 tmux does not show a respawn with the
+  same command, or with none, once that has ended or closed its terminal, and
+  3.8 itself does not show one with `-E`: such a pane is read and removed as the
+  program's.
 
   The output is rows of the pane, at most 1 MiB of them, and its end can be
   missing when the program exits right after writing. `ProgramOutput` says how

@@ -83,6 +83,11 @@ or the program uses the alternate screen. The end of the output can be missing
 when the program exits right after writing. A process the program leaves behind
 is not waited for, and its terminal closes with the pane.
 
+Removing a pane throws away what tmux still holds for a command somebody piped
+it to with `pipe-pane`. The pane therefore stays until that command has read
+everything, for the rest of the timeout at most, or for 30 seconds when there is
+none.
+
 ``Program/terminate(with:)`` signals the one process tmux started, and not its
 process group. The pane is removed by the process that made it: if that process
 dies first, the window stays in the session with the program in it. ``Program``

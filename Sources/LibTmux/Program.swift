@@ -160,6 +160,11 @@ public struct ProgramResult: Sendable, Hashable {
 /// program's own, and the text can be somebody else's. The scope removes the
 /// pane in these cases.
 ///
+/// A command that somebody piped the pane to with `pipe-pane` loses what tmux
+/// still holds for it when the pane is removed. Once the program has ended, the
+/// scope therefore waits for that command to read on, for 30 seconds at most,
+/// before it removes the pane. A scope whose task is cancelled does not.
+///
 /// The scope removes the program's pane and nobody else's. A pane that
 /// somebody put in the same window, or a hook of the user's did, keeps the
 /// window open. The program's pane stays as well when tmux is held up so often
@@ -189,6 +194,8 @@ public actor Program {
     /// from the same pane after somebody respawned it.
     private let processID: Int
     private var exit: ProgramExit?
+    /// Whether a `pipe-pane` command of the user's can have output left to read.
+    private var isPiped = false
     private var isReleased = false
 
     /// The first and the longest pause between two reads of the pane's state.
@@ -196,6 +203,9 @@ public actor Program {
     private static let longestPause = Duration.milliseconds(200)
     /// How long a program has to end after each signal the scope sends it.
     static let terminationGrace = Duration.seconds(2)
+    /// How long the scope waits for a `pipe-pane` command of the user's when
+    /// its caller set no deadline.
+    private static let pipeGrace = Duration.seconds(30)
 
     init(server: Server, pane: Pane, processID: Int) {
         self.server = server
@@ -289,9 +299,9 @@ public actor Program {
     /// How the program ended, or `nil` while it runs.
     private func observe() async throws(TmuxError) -> ProgramExit? {
         if let exit { return exit }
-        let ended: ProgramExit?
+        let ended: ProgramEnd?
         do {
-            ended = try await server.programExit(in: pane, running: processID)
+            ended = try await server.programEnd(in: pane, running: processID)
         } catch {
             // Another call can read the end while this read is on its way,
             // and the scope can remove the pane before this read reaches
@@ -299,7 +309,10 @@ public actor Program {
             if let exit { return exit }
             throw error
         }
-        if let ended { exit = ended }
+        if let ended {
+            exit = ended.exit
+            isPiped = ended.isPiped
+        }
         return exit
     }
 
@@ -318,17 +331,28 @@ public actor Program {
     /// Runs in a task of its own, so a caller that was cancelled still gets its
     /// pane removed: a cancelled task cannot run the tmux commands this takes.
     ///
+    /// - Parameter deadline: how long to wait for a `pipe-pane` command of the
+    ///   user's. Omitted, it is ``pipeGrace``. A cancelled caller waits for none.
     /// - Returns: what kept the pane from being removed, or `nil`.
-    func release() async -> TmuxError? {
-        await Task { await self.settle() }.value
+    func release(by deadline: ContinuousClock.Instant? = nil) async -> TmuxError? {
+        let cancellation = ProgramCancellation()
+        return await withTaskCancellationHandler {
+            await Task { await self.settle(by: deadline, unless: cancellation) }.value
+        } onCancel: {
+            cancellation.cancel()
+        }
     }
 
-    private func settle() async -> TmuxError? {
+    private func settle(
+        by deadline: ContinuousClock.Instant?,
+        unless cancellation: ProgramCancellation
+    ) async -> TmuxError? {
         guard !isReleased else { return nil }
         isReleased = true
         var failure: TmuxError?
         do {
             _ = try await end()
+            await finishPipe(by: deadline, unless: cancellation)
         } catch {
             failure = error
         }
@@ -345,6 +369,37 @@ public actor Program {
         if await server.hasLostDaemon() { return nil }
         return failure
     }
+
+    /// Waits for a command that somebody piped the pane to.
+    ///
+    /// Removing the pane throws away what tmux still holds for that command.
+    /// tmux calls the pane dead only once nothing is left, neither for the
+    /// command nor in the terminal, and it does not say how much that is.
+    /// https://github.com/tmux/tmux/blob/3.7/window.c#L372-L384
+    private func finishPipe(
+        by deadline: ContinuousClock.Instant?,
+        unless cancellation: ProgramCancellation
+    ) async {
+        let clock = ContinuousClock()
+        let deadline = deadline ?? clock.now.advanced(by: Self.pipeGrace)
+        var pause = Self.firstPause
+        while isPiped, !cancellation.isCancelled {
+            let remaining = clock.now.duration(to: deadline)
+            guard remaining > .zero else { return }
+            try? await Task.sleep(for: min(pause, remaining))
+            pause = min(pause * 2, Self.longestPause)
+            // The removal meets what an error here is about.
+            let now = try? await server.programEnd(in: pane, running: processID)
+            isPiped = now?.isPiped ?? false
+        }
+    }
+}
+
+/// What tmux says about a program that has ended.
+private struct ProgramEnd {
+    let exit: ProgramExit
+    /// Whether the pane is piped to a command and tmux does not call it dead.
+    let isPiped: Bool
 }
 
 extension Server {
@@ -374,7 +429,10 @@ extension Server {
     ///
     /// The call waits for the program and not for a process it leaves behind.
     /// What such a process prints later is not in the output, and its terminal
-    /// closes with the pane.
+    /// closes with the pane. When somebody piped the pane to a command that has
+    /// not read everything yet, the call returns once it has, or when `timeout`
+    /// passes, or after 30 seconds without one. The exit is the program's own
+    /// either way.
     ///
     /// The pane is removed by this process. If it dies before the call
     /// returns, the window stays in the session, as for ``Program``.
@@ -422,6 +480,7 @@ extension Server {
         try Self.requireRowCount(maximumOutputLines)
         let program = try await startProgram(
             arguments, in: session, startDirectory: startDirectory, environment: environment)
+        let deadline = timeout.map { ContinuousClock.now.advanced(by: $0) }
         let outcome: Result<ProgramResult, TmuxError>
         do {
             let finished = try await program.wait(timeout: timeout)
@@ -433,7 +492,7 @@ extension Server {
         } catch {
             outcome = .failure(error)
         }
-        let cleanup = await program.release()
+        let cleanup = await program.release(by: deadline)
         let result = try outcome.get()
         if let cleanup { throw cleanup }
         return result
@@ -832,14 +891,16 @@ extension Server {
     }
 
     /// How the program in `pane` ended, or `nil` while it runs.
-    fileprivate func programExit(
+    fileprivate func programEnd(
         in pane: Pane,
         running processID: Int
-    ) async throws(TmuxError) -> ProgramExit? {
+    ) async throws(TmuxError) -> ProgramEnd? {
         let fields = try await programRow(
-            ["#{pane_dead_status}", "#{pane_dead_signal}"], of: pane.id,
-            fencedBy: .pane(pane, running: processID))
-        guard fields.count == 2 else {
+            [
+                "#{pane_dead_status}", "#{pane_dead_signal}",
+                "#{?pane_dead,0,#{?pane_pipe,1,0}}",
+            ], of: pane.id, fencedBy: .pane(pane, running: processID))
+        guard fields.count == 3 else {
             throw .invocationFailed(reason: "tmux returned an invalid program state")
         }
         // Both are empty until tmux has collected the program, also once the
@@ -848,7 +909,7 @@ extension Server {
         guard let ended = ProgramExit(status: fields[0], signal: fields[1]) else {
             throw .invocationFailed(reason: "tmux reported an unreadable program exit")
         }
-        return ended
+        return ProgramEnd(exit: ended, isPiped: fields[2] == "1")
     }
 
     /// What `formats` read in a pane, asked for until tmux answers in full.

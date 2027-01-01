@@ -752,6 +752,72 @@ struct ProgramTests {
         }
     }
 
+    /// Has a hook of the user's pipe every new window to a command.
+    private func pipeNewWindows(of server: Server, to command: String) async throws {
+        try await server.run(
+            TmuxCommand("set-hook", ["-g", "after-new-window", "pipe-pane \"\(command)\""]))
+    }
+
+    @Test("the pane stays until a command it is piped to has read everything")
+    func slowPipe() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let log = directory.appendingPathComponent("log")
+            // More than the system holds for a command that does not read yet.
+            try await pipeNewWindows(of: server, to: "sleep 2; cat > '\(log.path)'")
+            let result = try await server.runProgram(
+                ["/bin/sh", "-c", "seq 1 100000; exit 7"], in: session, timeout: .seconds(60))
+            #expect(result.exit == .exited(status: 7))
+            #expect(!result.timedOut)
+            #expect(try await server.panes().count == 1)
+            // The command is there for a moment longer than the pane.
+            func rows() -> Int {
+                (try? Data(contentsOf: log))?.count { $0 == UInt8(ascii: "\n") } ?? 0
+            }
+            _ = try await waitUntil { rows() == 100_000 }
+            #expect(rows() == 100_000)
+        }
+    }
+
+    @Test(
+        "a command that reads nothing does not hold the pane past a timeout or a cancellation",
+        arguments: [true, false])
+    func pipeThatNeverEnds(_ isCancelled: Bool) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            // The command reads nothing, and the system does not hold it all.
+            try await pipeNewWindows(of: server, to: "exec sleep 20")
+            let program = ["/bin/sh", "-c", "seq 1 100000; exit 7"]
+            let clock = ContinuousClock()
+            let start = clock.now
+            if isCancelled {
+                let ended = AsyncStream.makeStream(of: Void.self)
+                let owner = Task {
+                    try await server.withProgram(program, in: session) { program in
+                        let exit = try await program.wait()
+                        ended.continuation.finish()
+                        return exit
+                    }
+                }
+                for await _ in ended.stream {}
+                try await Task.sleep(for: .milliseconds(500))
+                #expect(try await server.panes().count == 2)
+                owner.cancel()
+                #expect(try await owner.value == .exited(status: 7))
+            } else {
+                let result = try await server.runProgram(
+                    program, in: session, timeout: .seconds(3))
+                #expect(result.exit == .exited(status: 7))
+                #expect(!result.timedOut)
+                #expect(start.duration(to: clock.now) >= .seconds(3))
+            }
+            #expect(start.duration(to: clock.now) < .seconds(12))
+            #expect(try await server.panes().count == 1)
+        }
+    }
+
     @Test("cancelling a wait leaves the program running for its owner")
     func waitCancellation() async throws {
         try await withTmuxServer { server in
