@@ -97,8 +97,9 @@ public enum ProgramExit: Sendable, Hashable {
 
 /// The newest rows of a program's pane, and how many older ones are missing.
 ///
-/// The end of what the program printed can be missing as well. tmux does not
-/// report that, so nothing here does.
+/// The end of what the program printed can be missing as well, when it exited
+/// right after writing, or when the window got lower while the cursor was above
+/// the last row. tmux does not report that, so nothing here does.
 ///
 /// versionadded: 0.1.2
 public struct ProgramOutput: Sendable, Hashable {
@@ -114,8 +115,11 @@ public struct ProgramOutput: Sendable, Hashable {
     public enum DroppedLines: Sendable, Hashable {
         /// This many: 0 says that none of the older rows is missing.
         case exactly(Int)
-        /// This many, and tmux may have discarded others without a count, as
-        /// 3.7 does, and every release while `history-limit` is 0.
+        /// This many, and others can be missing without a count: on 3.7, while
+        /// `history-limit` is 0, once somebody cleared the scrollback or the
+        /// pane got another width, once the program used the alternate screen,
+        /// and when it wrote on while an `after-capture-pane` hook held the
+        /// count back.
         case atLeast(Int)
     }
 }
@@ -895,6 +899,7 @@ extension Server {
     ) async throws(TmuxError) -> ProgramOutput {
         let id = pane.id.rawValue
         let holds = ProgramFence.holds(processID, of: pane.incarnation)
+        var earlier: ProgramHistory?
         for _ in 1...Support.Versions.heldUpAttempts {
             // One invocation reads the rows and the scrollback's length, so
             // the count of rows left out belongs to the rows returned. The
@@ -905,7 +910,9 @@ extension Server {
                 ["capture-pane", "-p", "-t", id, "-S", "-\(scrollback)", "-E", "-"],
                 [
                     "display-message", "-p", "-t", id,
-                    request.row("history", ProgramHistory.formats + [holds.text]),
+                    request.row(
+                        "history",
+                        ProgramHistory.formats + ["#{?after-capture-pane,1,0}", holds.text]),
                 ],
             ]
             let answer = try await programAnswer(
@@ -916,20 +923,30 @@ extension Server {
             // A hook of the user's can hold the count back until somebody has
             // respawned the pane.
             guard row.fields.last == "1" else { throw .staleServerValue }
-            let history = try ProgramHistory(row.fields.dropLast())
+            let isHooked = row.fields.dropLast().last != "0"
+            let history = try ProgramHistory(row.fields.dropLast(2))
+            // Behind a hook, the count can be ahead of the rows: the program
+            // writes on meanwhile. The rows were there then that the answer
+            // before this one had counted, and the count is exact when it has
+            // not changed since.
+            defer { earlier = history }
+            guard let counted = isHooked ? earlier : history, counted.size <= history.size,
+                counted.height == history.height
+            else { continue }
             // tmux prints a row for each it was asked for. Fewer are the
             // screen alone, from a server that was held up while it read how
             // far back to start, and more are what a hook of the user's
             // printed.
             let printed = answer.lines[..<row.line]
-            let read = min(scrollback, history.size)
-            guard printed.count >= read + history.height else { continue }
-            var rows = Array(printed.prefix(read + history.height))
+            let read = min(scrollback, counted.size)
+            guard printed.count >= read + counted.height else { continue }
+            var rows = Array(printed.prefix(read + counted.height))
             while rows.last?.isEmpty == true { rows.removeLast() }
             let kept = rows.suffix(maximumLines)
             return ProgramOutput(
                 lines: Array(kept),
-                droppedLines: history.dropped(history.size - read + rows.count - kept.count))
+                droppedLines: counted.dropped(
+                    counted.size - read + rows.count - kept.count, isCurrent: counted == history))
         }
         throw Support.Versions.heldUp
     }
@@ -1188,18 +1205,28 @@ private struct ProgramAnswer {
 }
 
 /// How many rows a program's pane holds.
-private struct ProgramHistory {
+private struct ProgramHistory: Equatable {
     static let formats = [
         "#{history_size}", "#{pane_height}", "#{history_limit}", "#{history_collected}",
+        "#{history_generation}", "#{alternate_on}", "#{alternate_saved_x}",
     ]
 
     /// The rows above the screen.
     let size: Int
     /// The rows of the screen.
     let height: Int
-    /// The rows tmux discarded, or `nil` when it did not count them. A release
-    /// before 3.8 knows no such format, and none counts without a scrollback.
-    private let discarded: Int?
+    /// The rows tmux discarded and counted, which it does from 3.8 on.
+    private let discarded: Int
+    /// Whether no other row can have gone.
+    ///
+    /// tmux counts the rows that `history-limit` left no room for, and none
+    /// when that is 0. A new generation begins when somebody clears the
+    /// scrollback, and when a new width wraps its rows anew. The alternate
+    /// screen has no scrollback, and tmux has saved a place for the cursor
+    /// once a program has switched to it.
+    private let isCounted: Bool
+
+    private static let noSavedCursor = String(UInt32.max)
 
     init(_ fields: some Collection<String>) throws(TmuxError) {
         let fields = Array(fields)
@@ -1210,12 +1237,18 @@ private struct ProgramHistory {
         }
         self.size = size
         self.height = height
-        self.discarded = fields[2] == "0" ? nil : Int(fields[3])
+        let discarded = Int(fields[3])
+        self.discarded = discarded ?? 0
+        self.isCounted =
+            discarded != nil && fields[2] != "0" && fields[4] == "0" && fields[5] == "0"
+            && fields[6] == Self.noSavedCursor
     }
 
     /// The count to report when `held` of the rows tmux still holds are not
     /// returned.
-    func dropped(_ held: Int) -> ProgramOutput.DroppedLines {
-        discarded.map { .exactly($0 + held) } ?? .atLeast(held)
+    ///
+    /// - Parameter isCurrent: whether the rows are the ones this counts.
+    func dropped(_ held: Int, isCurrent: Bool = true) -> ProgramOutput.DroppedLines {
+        isCounted && isCurrent ? .exactly(discarded + held) : .atLeast(discarded + held)
     }
 }

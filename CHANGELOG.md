@@ -39,8 +39,9 @@ products, such as documentation, CI and release tooling, are listed here.
 
   The output is rows of the pane, at most 1 MiB of them, and its end can be
   missing when the program exits right after writing. `ProgramOutput` says how
-  many older rows are missing, which is a lower bound on tmux 3.7. A process the
-  program leaves behind is not waited for. (#142)
+  many older rows are missing: exactly when tmux counted every row that went,
+  and as a lower bound otherwise, always on tmux 3.7. A process the program
+  leaves behind is not waited for. (#142)
 
 ### Fixed
 

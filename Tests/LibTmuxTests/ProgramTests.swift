@@ -1060,6 +1060,71 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "a count of rows is exact only while tmux counts every row that goes",
+        arguments: [
+            ("seq 1 300", [], true),
+            // Taller, tmux moves rows back from the scrollback to the screen.
+            ("seq 1 300", ["resize-window", "-x", "80", "-y", "60"], true),
+            ("seq 1 300", ["resize-window", "-x", "100", "-y", "24"], false),
+            ("seq 1 300", ["clear-history"], false),
+            (#"seq 1 300; printf '\033[3J'"#, [], false),
+            (#"seq 1 100; printf '\033[?1049h'; seq 101 300"#, [], false),
+            (#"seq 1 100; printf '\033[?1049h'; seq 101 300; printf '\033[?1049l'"#, [], false),
+        ])
+    func rowsTakenAway(_ rows: String, _ step: [String], _ isExact: Bool) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let printed = directory.appendingPathComponent("printed").path
+            let output = try await server.withProgram(
+                ["/bin/sh", "-c", rows + #"; : > "$1"; exec sleep 600"#, "sh", printed],
+                in: session
+            ) { program in
+                #expect(try await waitUntil { FileManager.default.fileExists(atPath: printed) })
+                try await Task.sleep(for: .milliseconds(300))
+                if let command = step.first {
+                    try await server.run(
+                        TmuxCommand(
+                            command, ["-t", program.pane.id.rawValue] + step.dropFirst()))
+                    try await Task.sleep(for: .milliseconds(300))
+                }
+                return try await program.output()
+            }
+            #expect(output.droppedLines == (isExact ? dropped(0) : .atLeast(0)))
+            if isExact { #expect(output.lines == (1...300).map(String.init)) }
+        }
+    }
+
+    @Test("rows are read while the program writes on and a hook of the user's is slow")
+    func outputBesideASlowHook() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let count =
+                "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); echo $i; "
+                + "[ $i -gt 100 ] && sleep 0.01; done; sleep 600"
+            try await server.withProgram(["/bin/sh", "-c", count], in: session) { program in
+                #expect(try await waitUntil { try await program.output().lines.count > 100 })
+                try await server.run(
+                    TmuxCommand(
+                        "set-hook", ["-g", "after-capture-pane", #"run-shell "sleep 0.3""#]))
+                for maximum in [1_000, 20] {
+                    let output = try await program.output(maximumLines: maximum)
+                    let last = try #require(output.lines.last.flatMap(Int.init))
+                    let first = max(1, last - maximum + 1)
+                    #expect(output.lines == (first...last).map(String.init))
+                    guard case let .atLeast(rows) = output.droppedLines else {
+                        Issue.record("\(output.droppedLines) is not a lower bound")
+                        continue
+                    }
+                    #expect(rows <= first - 1)
+                    #expect((rows == 0) == (first == 1))
+                }
+            }
+        }
+    }
+
     @Test("a screen above the byte bound of a read returns no rows, a count of them and the exit")
     func screenAboveTheByteBound() async throws {
         try await withTmuxServer { server in

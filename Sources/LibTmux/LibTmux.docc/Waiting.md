@@ -76,10 +76,12 @@ The output is rows of the pane as tmux drew them, and not the bytes the program
 wrote: escape sequences are gone, and a line longer than the pane is wide
 continues on the next row. One read holds 1 MiB at most, and tmux discards the
 oldest rows above its `history-limit`. ``ProgramOutput/droppedLines`` says how
-many rows are missing. tmux counts the ones it discards from 3.8 on, so on 3.7
-the number is a lower bound. The end of the output can be missing when the
-program exits right after writing. A process the program leaves behind is not
-waited for, and its terminal closes with the pane.
+many of the older rows are missing, exactly or as a lower bound. It is a lower
+bound on 3.7, where tmux does not count the rows it discards, and from 3.8 on
+when rows went that tmux does not count, as when somebody clears the scrollback
+or the program uses the alternate screen. The end of the output can be missing
+when the program exits right after writing. A process the program leaves behind
+is not waited for, and its terminal closes with the pane.
 
 ``Program/terminate(with:)`` signals the one process tmux started, and not its
 process group. The pane is removed by the process that made it: if that process
