@@ -95,6 +95,28 @@ public enum ProgramExit: Sendable, Hashable {
     }
 }
 
+/// The newest rows of a program's pane, and how many older ones are missing.
+///
+/// versionadded: 0.1.2
+public struct ProgramOutput: Sendable, Hashable {
+    /// The rows, from the oldest to the newest.
+    public let lines: [String]
+    /// The rows that scrolled off the screen or were left out of ``lines``.
+    public let droppedLines: DroppedLines
+
+    /// How many rows ahead of the ones returned are missing.
+    ///
+    /// tmux itself discards the oldest rows once the scrollback holds as many
+    /// as the `history-limit` option allows, and counts them from 3.8 on.
+    public enum DroppedLines: Sendable, Hashable {
+        /// This many: 0 says that nothing is missing.
+        case exactly(Int)
+        /// This many, and tmux may have discarded others without a count, as
+        /// 3.7 does, and every release while `history-limit` is 0.
+        case atLeast(Int)
+    }
+}
+
 /// What ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``
 /// hands back once the program has ended and its pane is gone.
 ///
@@ -108,7 +130,7 @@ public struct ProgramResult: Sendable, Hashable {
     /// itself.
     public let timedOut: Bool
     /// The newest rows of the program's pane, read after it ended.
-    public let output: PaneCapture
+    public let output: ProgramOutput
 }
 
 /// A program running in a pane that
@@ -208,19 +230,22 @@ public actor Program {
     /// Empty rows at the end are left out. tmux keeps as much scrollback as
     /// the `history-limit` option allows. One read holds 1 MiB at most: when
     /// the rows asked for hold more, the read is repeated over half as much
-    /// scrollback until it fits, so fewer rows are returned and
-    /// ``PaneCapture/droppedLines`` counts the others. No row is returned when
-    /// the screen alone holds more than that.
+    /// scrollback until it fits, so fewer rows are returned. No row is
+    /// returned when the screen alone holds more than that.
+    /// ``ProgramOutput/droppedLines`` counts the rows that are missing for any
+    /// of these reasons, or says that tmux did not count them all. A row the
+    /// program cleared or drew over is not one of them.
+    ///
     /// Once the program has ended, the end of what it printed can be missing
     /// when it exited right after writing, as for
     /// ``Server/runProgram(_:in:startDirectory:environment:timeout:maximumOutputLines:)``.
     ///
     /// - Parameter maximumLines: how many rows to keep, counted from the newest:
     ///   1 to `Int32.max`.
-    /// - Returns: the rows, and how many older ones were left out.
+    /// - Returns: the rows, and how many older ones are missing.
     /// - Throws: ``TmuxError/staleServerValue`` when the pane is gone or holds
     ///   what somebody respawned it with.
-    public func output(maximumLines: Int = 1_000) async throws(TmuxError) -> PaneCapture {
+    public func output(maximumLines: Int = 1_000) async throws(TmuxError) -> ProgramOutput {
         try await server.programOutput(pane, running: processID, maximumLines: maximumLines)
     }
 
@@ -820,7 +845,7 @@ extension Server {
         _ pane: Pane,
         running processID: Int?,
         maximumLines: Int
-    ) async throws(TmuxError) -> PaneCapture {
+    ) async throws(TmuxError) -> ProgramOutput {
         try Self.requireRowCount(maximumLines)
         var scrollback = maximumLines
         while true {
@@ -838,7 +863,8 @@ extension Server {
         let history = try ProgramHistory(
             try await programRow(
                 ProgramHistory.formats, of: pane.id, fencedBy: .pane(pane, running: processID)))
-        return PaneCapture(lines: [], droppedLines: history.size + history.height)
+        return ProgramOutput(
+            lines: [], droppedLines: history.dropped(history.size + history.height))
     }
 
     /// Reads the screen of `pane` and `scrollback` rows above it, and keeps
@@ -848,7 +874,7 @@ extension Server {
         running processID: Int?,
         scrollback: Int,
         maximumLines: Int
-    ) async throws(TmuxError) -> PaneCapture {
+    ) async throws(TmuxError) -> ProgramOutput {
         let id = pane.id.rawValue
         for _ in 1...Support.Versions.heldUpAttempts {
             // One invocation reads the scrollback's length and the rows, so
@@ -877,9 +903,9 @@ extension Server {
             var rows = Array(printed.prefix(read + history.height))
             while rows.last?.isEmpty == true { rows.removeLast() }
             let kept = rows.suffix(maximumLines)
-            return PaneCapture(
+            return ProgramOutput(
                 lines: Array(kept),
-                droppedLines: history.size - read + rows.count - kept.count)
+                droppedLines: history.dropped(history.size - read + rows.count - kept.count))
         }
         throw Support.Versions.heldUp
     }
@@ -1130,12 +1156,17 @@ private struct ProgramAnswer {
 
 /// How many rows a program's pane holds.
 private struct ProgramHistory {
-    static let formats = ["#{history_size}", "#{pane_height}"]
+    static let formats = [
+        "#{history_size}", "#{pane_height}", "#{history_limit}", "#{history_collected}",
+    ]
 
     /// The rows above the screen.
     let size: Int
     /// The rows of the screen.
     let height: Int
+    /// The rows tmux discarded, or `nil` when it did not count them. A release
+    /// before 3.8 knows no such format, and none counts without a scrollback.
+    private let discarded: Int?
 
     init(_ fields: [String]) throws(TmuxError) {
         guard fields.count == Self.formats.count, let size = Int(fields[0]),
@@ -1145,5 +1176,12 @@ private struct ProgramHistory {
         }
         self.size = size
         self.height = height
+        self.discarded = fields[2] == "0" ? nil : Int(fields[3])
+    }
+
+    /// The count to report when `held` of the rows tmux still holds are not
+    /// returned.
+    func dropped(_ held: Int) -> ProgramOutput.DroppedLines {
+        discarded.map { .exactly($0 + held) } ?? .atLeast(held)
     }
 }

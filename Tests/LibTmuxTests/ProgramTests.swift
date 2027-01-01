@@ -298,6 +298,15 @@ struct ProgramTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
+    /// What a count of `rows` left out is reported as on the lane's tmux,
+    /// which counts the rows it discards itself from 3.8 on.
+    ///
+    /// - Parameter uncounted: what is left of the count without them.
+    private func dropped(_ rows: Int, of uncounted: Int? = nil) -> ProgramOutput.DroppedLines {
+        let counts = tmuxLaneRelease().map { $0 >= TmuxVersion(major: 3, minor: 8) } ?? false
+        return counts ? .exactly(rows) : .atLeast(uncounted ?? rows)
+    }
+
     private func isRunning(_ processID: Int32) -> Bool {
         kill(processID, 0) == 0
     }
@@ -472,10 +481,10 @@ struct ProgramTests {
                     try await waitUntil {
                         try await program.output(maximumLines: 10).lines == newest
                     })
-                #expect(try await program.output(maximumLines: 10).droppedLines == 290)
+                #expect(try await program.output(maximumLines: 10).droppedLines == dropped(290))
                 let whole = try await program.output()
                 #expect(whole.lines == (1...300).map(String.init))
-                #expect(whole.droppedLines == 0)
+                #expect(whole.droppedLines == dropped(0))
                 await #expect(throws: TmuxError.self) {
                     try await program.output(maximumLines: 0)
                 }
@@ -497,7 +506,7 @@ struct ProgramTests {
             let result = try await finished
             #expect(result.exit == .exited(status: 0))
             #expect(result.output.lines == newest)
-            #expect(result.output.droppedLines == 290)
+            #expect(result.output.droppedLines == dropped(290))
 
             await #expect(throws: TmuxError.self) {
                 try await server.runProgram(count, in: session, maximumOutputLines: 0)
@@ -868,9 +877,34 @@ struct ProgramTests {
             try #require(!kept.isEmpty)
             #expect(kept.count < rows)
             #expect(kept == ((rows - kept.count + 1)...rows).map(row))
-            #expect(result.output.droppedLines == rows - kept.count)
+            #expect(result.output.droppedLines == dropped(rows - kept.count))
             #expect(kept.reduce(0) { $0 + $1.utf8.count + 1 } <= Server.captureOutputByteLimit)
             #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test(
+        "rows tmux discarded are counted, or the count says that they are not",
+        arguments: ["100", "0"])
+    func rowsTmuxDiscarded(_ limit: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            try await server.setOption("history-limit", to: limit, scope: .globalSession)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let gate = directory.appendingPathComponent("gate")
+            let count = ["/bin/sh", "-c", Self.countThenStay, "sh", gate.path]
+            let output = try await server.withProgram(count, in: session) { program in
+                #expect(
+                    try await waitUntil {
+                        try await program.output(maximumLines: 1).lines == ["300"]
+                    })
+                return try await program.output()
+            }
+            let first = 300 - output.lines.count + 1
+            #expect(first > 1)
+            #expect(output.lines == (first...300).map(String.init))
+            #expect(output.droppedLines == (limit == "0" ? .atLeast(0) : dropped(first - 1, of: 0)))
         }
     }
 
@@ -913,7 +947,7 @@ struct ProgramTests {
             let result = try await finished
 
             #expect(result.exit == .exited(status: 7))
-            #expect(result.output == PaneCapture(lines: [], droppedLines: 401))
+            #expect(result.output == ProgramOutput(lines: [], droppedLines: dropped(401)))
             #expect(try await server.panes().map(\.id) == before)
         }
     }
@@ -1314,7 +1348,7 @@ struct ProgramTests {
                 return try await program.output()
             }
             #expect(output.lines == (1...300).map(String.init))
-            #expect(output.droppedLines == 0)
+            #expect(output.droppedLines == dropped(0))
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
         }
     }
