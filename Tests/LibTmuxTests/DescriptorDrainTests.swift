@@ -55,6 +55,16 @@ struct DescriptorDrainTests {
         #expect(stolen == 0, "a reader consumed the bytes of a pipe it was never given")
     }
 
+    @Test("a child that a test spawns holds none of the runner's descriptors")
+    func spawnedChildHoldsNoOtherDescriptor() throws {
+        let descriptor = open("/dev/null", O_RDONLY)
+        try #require(descriptor > STDERR_FILENO)
+        defer { close(descriptor) }
+        let child = try #require(
+            spawnCapturing("/bin/sh", ["-c", "[ -e /dev/fd/$1 ]", "sh", String(descriptor)]))
+        #expect(child.status == 1)
+    }
+
     @Test("stopping returns once the other end has already closed")
     func stopAfterHangup() throws {
         var ends: [Int32] = [-1, -1]
