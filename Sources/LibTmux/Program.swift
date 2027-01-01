@@ -266,6 +266,7 @@ public actor Program {
     /// once it has seen that the process is still its own child. It does not
     /// signal that process's group, so a process the program started is not
     /// signalled by this call. A program that has already ended is left alone.
+    /// The call does not say whether the signal reached the program.
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
@@ -783,19 +784,18 @@ extension Server {
             throw .invocationFailed(reason: "a signal number is positive")
         }
         guard let processID else { return }
-        for _ in 1...Support.Versions.heldUpAttempts {
-            var request = ProgramRequest()
-            let script = Self.signalScript(
-                signal, to: processID, childOf: pane.incarnation.processID)
-            request.commands = [
-                ["run-shell", "/bin/sh -c '\(script); echo \(request.mark)-ran'"]
-            ]
-            let answer = try await programAnswer(
-                to: request, fencedBy: .pane(pane, running: processID))
-            guard answer.isFinished else { throw answer.failure(of: "run-shell") }
-            if answer.lines.contains("\(request.mark)-ran") { return }
-        }
-        throw Support.Versions.heldUp
+        let script = Self.signalScript(
+            signal, to: processID, childOf: pane.incarnation.processID)
+        var request = ProgramRequest()
+        // The client does not wait for the script, which prints nothing: a
+        // 3.7 server crashes when it prints for a client that has died.
+        // https://github.com/tmux/tmux/blob/3.7/file.c#L183-L191
+        request.commands = [
+            ["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]
+        ]
+        let answer = try await programAnswer(
+            to: request, fencedBy: .pane(pane, running: processID))
+        guard answer.isFinished else { throw answer.failure(of: "run-shell") }
     }
 
     /// `sh` that signals a process while it is a child of `parent`.
@@ -807,7 +807,8 @@ extension Server {
     ///
     /// `ps` is not on every Linux, and `/proc` is only there.
     /// tmux expands the script as a format and hands it over in single quotes,
-    /// so it holds no `#` and no quote of that kind.
+    /// so it holds no `#` and no quote of that kind. It draws what the script
+    /// prints, and a status other than 0, over the pane, so there is neither.
     static func signalScript(
         _ signal: ProgramSignal,
         to processID: Int,
@@ -819,7 +820,7 @@ extension Server {
         while read -r key value; do [ "$key" = PPid: ] && parent=$value; done \
         < /proc/\(processID)/status; \
         else parent=$(ps -o ppid= -p \(processID)); fi; \
-        [ "$((parent))" = \(parent) ] && kill -\(signal.number) \(processID)
+        [ "$((parent))" = \(parent) ] && kill -\(signal.number) \(processID) 2>/dev/null; :
         """
     }
 

@@ -1336,6 +1336,41 @@ struct ProgramTests {
         }
     }
 
+    @Test("a client that dies while tmux sends a signal leaves the server up")
+    func clientDiesDuringASignal() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            // tmux takes half a second to send the signal, and the client is
+            // killed before that if it is still there.
+            let dying = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" run-shell "*libtmux-program-*)
+                        for argument; do
+                            shift
+                            case "$argument" in "/bin/sh -c "*) argument="sleep 0.5; $argument";; esac
+                            set -- "$@" "$argument"
+                        done
+                        "$real" "$@" & client=$!
+                        sleep 0.2; kill -9 $client 2>/dev/null
+                        wait $client; exit $?;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            try await dying.withProgram(["sleep", "600"], in: session) { program in
+                try await program.terminate()
+                #expect(
+                    try await program.wait(timeout: .seconds(5)) == .signalled(.terminate))
+            }
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
     @Test("a process that is not tmux's is not signalled, whatever its number")
     func signalToAReusedProcessID() async throws {
         try await withTmuxServer { server in

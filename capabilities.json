@@ -209,7 +209,11 @@
           ]
         },
         {
-          "command" : "run-shell"
+          "command" : "run-shell",
+          "flags" : [
+            "-b",
+            "-t"
+          ]
         },
         {
           "command" : "kill-pane"

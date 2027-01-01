@@ -167,7 +167,7 @@ extension Support {
                     Command("if-shell", "-F", "-t"), Command("new-window", "-P", "-F"),
                     Command("list-panes", "-a", "-F"), Command("set-option", "-p", "-F"),
                     Command("respawn-pane", "-k"), Command("display-message", "-p", "-l"),
-                    Command("capture-pane", "-p", "-S", "-E"), Command("run-shell"),
+                    Command("capture-pane", "-p", "-S", "-E"), Command("run-shell", "-b", "-t"),
                     Command("kill-pane"),
                 ]),
         ]
