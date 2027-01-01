@@ -313,6 +313,11 @@ struct VersionCheckDispatchTests {
         #expect(await script.ran("new-session"))
         #expect(try await server.daemonVersion() == TmuxVersion(parsing: "3.7"))
 
+        // The question is answered each time, and the fence is refused again.
+        await script.holdUpFences(3)
+        #expect(try await server.run(TmuxCommand("new-window", ["-d"])).isSuccess)
+        #expect(await script.ran("new-window"))
+
         // One that never answers is reported as that, and nothing ran.
         await script.holdUp(.max)
         await #expect(throws: Support.Versions.heldUp) {
@@ -344,6 +349,7 @@ actor VersionScript: ProcessTransport {
     private(set) var calls: [[String]] = []
     private var ranCommands: [String] = []
     private var cutShort = 0
+    private var refusedFences = 0
 
     init(daemon: String?, executable: String) {
         self.daemon = daemon
@@ -354,6 +360,8 @@ actor VersionScript: ProcessTransport {
     func removeDaemon() { daemon = nil }
     /// Cuts the next answers short, as a daemon that was not scheduled does.
     func holdUp(_ answers: Int) { cutShort = answers }
+    /// Cuts the next fences short and answers what is asked between them.
+    func holdUpFences(_ count: Int) { refusedFences = count }
     private func isHeldUp() -> Bool {
         guard cutShort > 0 else { return false }
         cutShort -= 1
@@ -397,7 +405,9 @@ actor VersionScript: ProcessTransport {
         }
         let condition = arguments[fence + 2]
         let marker = arguments[fence + 4]
-        guard condition == "#{==:#{version},\(daemon)}", !isHeldUp() else {
+        let refused = refusedFences > 0
+        if refused { refusedFences -= 1 }
+        guard condition == "#{==:#{version},\(daemon)}", !refused, !isHeldUp() else {
             return reply("", "unknown command: \(marker)\n", exit: 1)
         }
         ranCommands.append(contentsOf: arguments[(fence + 6)...])
