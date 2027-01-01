@@ -339,6 +339,26 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "a program's exit is reported while a process it left behind holds the terminal",
+        arguments: ["sleep 8", "timeout -s KILL 8 yes bg"])
+    func exitBesideAProcessLeftBehind(_ left: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let before = try await server.panes().map(\.id)
+            // tmux calls the pane alive until the terminal closes, or while it
+            // holds unread bytes, and has the exit status all the same.
+            for _ in 1...3 {
+                let result = try await server.runProgram(
+                    ["/bin/sh", "-c", "\(left) & sleep 0.3; exit 7"], in: session,
+                    timeout: .seconds(5))
+                #expect(result.exit == .exited(status: 7))
+                #expect(!result.timedOut)
+                #expect(try await server.panes().map(\.id) == before)
+            }
+        }
+    }
+
     @Test("a program ended by a signal reports the signal")
     func signal() async throws {
         try await withTmuxServer { server in
