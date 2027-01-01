@@ -177,8 +177,8 @@ public actor Program {
     private let server: Server
     /// The process tmux started for the program. It tells the program's pane
     /// from the same pane after somebody respawned it. From 3.8 it is unknown
-    /// when the program was gone before tmux could be asked for it, which
-    /// takes a hook of the user's that blocks the start.
+    /// when the program had ended before tmux, held up at the start, answered
+    /// the question for it.
     private let processID: Int?
     private var exit: ProgramExit?
     private var isReleased = false
@@ -568,9 +568,7 @@ extension Server {
             let answer = try await programAnswer(
                 to: request, fencedBy: fence, requiring: [.ownedProgram, .programArguments])
             row = answer.rows.first
-            failure = .invocationFailed(
-                reason: answer.reason.isEmpty
-                    ? "tmux did not name the pane it created" : answer.reason)
+            failure = .invocationFailed(reason: answer.reason)
         } catch {
             switch error {
             // The command may have reached tmux all the same.
@@ -802,8 +800,11 @@ extension Server {
     /// `sh` that signals a process while it is a child of `parent`.
     ///
     /// Once tmux has collected a process, the system can give its number to
-    /// another one. A process that is still a child of the tmux server has not
-    /// been collected. `ps` is not on every Linux, and `/proc` is only there.
+    /// another one. The program is a child of the tmux server, so a process
+    /// with another parent is not it. What another pane was started with is a
+    /// child too, and is not told apart when it has got the number.
+    ///
+    /// `ps` is not on every Linux, and `/proc` is only there.
     /// tmux expands the script as a format and hands it over in single quotes,
     /// so it holds no `#` and no quote of that kind.
     static func signalScript(
@@ -871,15 +872,17 @@ extension Server {
     ) async throws(TmuxError) -> ProgramOutput {
         let id = pane.id.rawValue
         for _ in 1...Support.Versions.heldUpAttempts {
-            // One invocation reads the scrollback's length and the rows, so
-            // the count of rows left out belongs to the rows returned.
+            // One invocation reads the rows and the scrollback's length, so
+            // the count of rows left out belongs to the rows returned. The
+            // rows come first: a hook of the user's can print after any
+            // command, and nothing tells its lines from the program's.
             var request = ProgramRequest()
             request.commands = [
+                ["capture-pane", "-p", "-t", id, "-S", "-\(scrollback)", "-E", "-"],
                 [
                     "display-message", "-p", "-t", id,
                     request.row("history", ProgramHistory.formats),
                 ],
-                ["capture-pane", "-p", "-t", id, "-S", "-\(scrollback)", "-E", "-"],
             ]
             let answer = try await programAnswer(
                 to: request, fencedBy: .pane(pane, running: processID),
@@ -891,7 +894,7 @@ extension Server {
             // screen alone, from a server that was held up while it read how
             // far back to start, and more are what a hook of the user's
             // printed.
-            let printed = answer.lines[(row.line + 1)...]
+            let printed = answer.lines[..<row.line]
             let read = min(scrollback, history.size)
             guard printed.count >= read + history.height else { continue }
             var rows = Array(printed.prefix(read + history.height))
@@ -1112,6 +1115,7 @@ private struct ProgramAnswer {
     /// What was printed ahead of the last row.
     let lines: [String]
     let rows: [ProgramRow]
+    /// What tmux said on its error output, or that it said nothing.
     let reason: String
     private let exitCode: Int32
 
@@ -1134,7 +1138,8 @@ private struct ProgramAnswer {
                 tag: fields[1], fields: Array(fields.dropFirst(2)), isComplete: isComplete,
                 line: index)
         }
-        self.reason = reply.errorText
+        self.reason =
+            reply.errorText.isEmpty ? "the tmux client did not finish its answer" : reply.errorText
         self.exitCode = reply.exitCode
     }
 
