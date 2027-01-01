@@ -1492,10 +1492,29 @@ struct ProgramTests {
             let detach = "trap '' HUP; exec <&- >&- 2>&-; exec sleep 600"
             try await server.withProgram(["/bin/sh", "-c", detach], in: session) { program in
                 #expect(try await program.wait(timeout: .milliseconds(500)) == nil)
+                // The pane says that the bystander's number is the program's.
+                let record = "@libtmux-program-start"
+                let pane = program.pane.id.rawValue
+                let recorded = try await server.run(
+                    TmuxCommand("show-options", ["-p", "-v", "-t", pane, record])
+                ).text.trimmingCharacters(in: .newlines)
+                let number = bystander.processIdentifier
+                try await server.run(
+                    TmuxCommand(
+                        "set-option",
+                        ["-p", "-F", "-t", pane, record, "\(number) #{pane_start_command} #{pid}"]))
                 let mistaken = Program(
-                    server: server, pane: program.pane,
-                    processID: Int(bystander.processIdentifier))
-                _ = try? await mistaken.terminate(with: .kill)
+                    server: server, pane: program.pane, processID: Int(number))
+                if try #require(tmuxLaneRelease()) >= TmuxVersion(major: 3, minor: 8) {
+                    try await mistaken.terminate(with: .kill)
+                } else {
+                    // 3.7 still names the program's own process.
+                    await #expect(throws: TmuxError.staleServerValue) {
+                        try await mistaken.terminate(with: .kill)
+                    }
+                }
+                try await server.run(
+                    TmuxCommand("set-option", ["-p", "-t", pane, record, recorded]))
                 try await program.terminate()
                 #expect(try await program.wait(timeout: .seconds(30)) == .signalled(.terminate))
             }
