@@ -326,6 +326,19 @@ struct VersionCheckDispatchTests {
         #expect(await script.ran("kill-session") == false)
     }
 
+    @Test("a daemon that refuses every fence is given up on")
+    func fencesWithoutAnEnd() async throws {
+        let script = VersionScript(daemon: "3.7", executable: "3.7")
+        let server = try server(script)
+        _ = try await server.run(TmuxCommand("list-sessions"))
+        // Each question between the fences is answered with the same release.
+        await script.holdUpFences(200)
+        await #expect(throws: Support.Versions.heldUp) {
+            try await server.run(TmuxCommand("kill-session"))
+        }
+        #expect(await script.ran("kill-session") == false)
+    }
+
     @Test("a flag the daemon does not know has its release read again")
     func unknownFlagIsNotAnAnswer() async throws {
         let script = VersionScript(daemon: "3.7", executable: "3.7")

@@ -15,6 +15,24 @@ import TmuxFixture
 private let laneRunsPrograms =
     tmuxLaneRelease().map { $0 >= TmuxFeature.ownedProgram.minimum } ?? false
 
+/// Runs tmux, and fails to read the clients that run `command`.
+private struct LosingTransport: ProcessTransport {
+    let command: String
+
+    func run(
+        executable: String, arguments: [String], environment: [String: String],
+        perStreamOutputLimit: Int
+    ) async throws(TmuxError) -> TmuxReply {
+        let reply = try await SubprocessTransport().run(
+            executable: executable, arguments: arguments, environment: environment,
+            perStreamOutputLimit: perStreamOutputLimit)
+        guard !arguments.contains(command) else {
+            throw .invocationFailed(reason: "the client could not be read")
+        }
+        return reply
+    }
+}
+
 /// Writes an executable script.
 ///
 /// A child writes it. Another test that starts a process while this one holds
@@ -346,13 +364,14 @@ struct ProgramTests {
 
     @Test(
         "a program's exit is reported while a process it left behind holds the terminal",
-        arguments: ["sleep 8", "timeout -s KILL 8 yes bg"])
+        // The terminal hangs up on what a shell leaves in the foreground.
+        arguments: ["(trap '' HUP; exec sleep 8)", "timeout -s KILL 8 yes bg"])
     func exitBesideAProcessLeftBehind(_ left: String) async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
             let before = try await server.panes().map(\.id)
-            // tmux calls the pane alive until the terminal closes, or while it
-            // holds unread bytes, and has the exit status all the same.
+            // tmux calls the pane alive while its terminal holds unread bytes,
+            // and has the exit status all the same.
             for _ in 1...3 {
                 let result = try await server.runProgram(
                     ["/bin/sh", "-c", "\(left) & sleep 0.3; exit 7"], in: session,
@@ -1031,6 +1050,22 @@ struct ProgramTests {
             let panes = try await server.panes()
             #expect(panes.count == (isTold ? 2 : 3))
             #expect(panes.allSatisfy { !$0.isDead })
+        }
+    }
+
+    @Test(
+        "a program is found and used when the client that asked for it cannot be read",
+        arguments: ["new-window", "respawn-pane"])
+    func clientThatCannotBeRead(_ step: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let losing = Server(
+                endpoint: server.endpoint, tmuxExecutable: tmuxExecutablePath(),
+                transport: LosingTransport(command: step), checkingVersions: true)
+            let before = try await server.panes().map(\.id)
+            let result = try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(try await server.panes().map(\.id) == before)
         }
     }
 
@@ -1843,6 +1878,22 @@ struct ProgramTests {
         }
     }
 
+    @Test("a signal for a program that has ended is left out, also once its pane is gone")
+    func signalAfterTheEnd() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let program = try await server.withProgram(
+                ["/bin/sh", "-c", "exit 3"], in: session
+            ) { program in
+                #expect(try await program.wait(timeout: .seconds(30)) == .exited(status: 3))
+                try await program.terminate()
+                return program
+            }
+            try await program.terminate()
+            #expect(try await program.wait() == .exited(status: 3))
+        }
+    }
+
     @Test("a process that is not tmux's is not signalled, whatever its number")
     func signalToAReusedProcessID() async throws {
         try await withTmuxServer { server in
@@ -1868,7 +1919,7 @@ struct ProgramTests {
                     TmuxCommand("show-options", ["-p", "-v", "-t", pane, record])
                 ).text.trimmingCharacters(in: .newlines)
                 let number = bystander.processIdentifier
-                try await server.run(
+                _ = try await server.run(
                     TmuxCommand(
                         "set-option",
                         ["-p", "-F", "-t", pane, record, "\(number) #{pane_start_command} #{pid}"]))
@@ -1882,7 +1933,7 @@ struct ProgramTests {
                         try await mistaken.terminate(with: .kill)
                     }
                 }
-                try await server.run(
+                _ = try await server.run(
                     TmuxCommand("set-option", ["-p", "-t", pane, record, recorded]))
                 try await program.terminate()
                 #expect(try await program.wait(timeout: .seconds(30)) == .signalled(.terminate))
