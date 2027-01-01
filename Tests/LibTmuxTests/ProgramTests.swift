@@ -608,6 +608,70 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "cancelling a start leaves no window, and the scope does not run its body",
+        arguments: ["new-window", "respawn-pane"])
+    func startCancellation(_ step: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let done = directory.appendingPathComponent("done")
+            // tmux has done what this step asks for, and its client stays
+            // until it is stopped or a second has passed.
+            let slow = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" \(step) "*)
+                        "$real" "$@"; status=$?
+                        : > '\(done.path)'; sleep 1; exit $status;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            let owner = Task {
+                try await slow.withProgram(["sleep", "600"], in: session) { _ in
+                    Issue.record("the scope ran its body")
+                }
+            }
+            #expect(try await waitUntil { FileManager.default.fileExists(atPath: done.path) })
+            #expect(try await server.panes().count == before.count + 1)
+            owner.cancel()
+            await #expect(throws: TmuxError.cancelled) { try await owner.value }
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test("a pane somebody respawned before the program started is left to them")
+    func respawnedBeforeTheStart() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            guard case let .socketPath(socket) = server.endpoint else { return }
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let overtaken = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*)
+                        pane=${*#* respawn-pane -k -t }; pane=${pane%% *}
+                        "$real" -S '\(socket)' respawn-pane -k -t "$pane" -- sleep 601;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            await #expect(throws: TmuxError.staleServerValue) {
+                try await overtaken.runProgram(["true"], in: session)
+            }
+            let left = try await server.panes().filter { !before.contains($0.id) }
+            #expect(left.map(\.currentCommand) == ["sleep"])
+            #expect(left.first?.isDead == false)
+        }
+    }
+
     @Test("cancelling a wait leaves the program running for its owner")
     func waitCancellation() async throws {
         try await withTmuxServer { server in
