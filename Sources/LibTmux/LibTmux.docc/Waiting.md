@@ -83,8 +83,8 @@ program exits right after writing.
 ``Program/terminate(with:)`` signals the one process tmux started, and not its
 process group. The pane is removed by the process that made it: if that process
 dies first, the window stays in the session with the program in it. ``Program``
-lists the other cases in which a pane stays, and what tmux 3.8 does not show
-about a pane that somebody respawned.
+lists the other cases in which a pane stays, and what tmux does not show from
+3.8 on about a pane that somebody respawned.
 
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so

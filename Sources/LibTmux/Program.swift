@@ -145,12 +145,13 @@ public struct ProgramResult: Sendable, Hashable {
 /// command line, so it works the same on a connected server.
 ///
 /// A pane somebody respawned is no longer the program's: the calls throw
-/// ``TmuxError/staleServerValue``, and the scope leaves the pane alone. tmux
-/// 3.8 does not show every respawn. A pane that was given the same command, or
-/// none, reads as this program's once the replacement has ended or closed its
-/// terminal. One that was emptied with `respawn-pane -E` does so at once: the
-/// end reported is the program's own, and the text can be somebody else's. The
-/// scope removes the pane in these cases.
+/// ``TmuxError/staleServerValue``, and the scope leaves the pane alone. From
+/// 3.8 tmux does not show every respawn. A pane that was given the same
+/// command, or none, reads as this program's once the replacement has ended or
+/// closed its terminal. One that was emptied with `respawn-pane -E` does so at
+/// once on 3.8, and is told apart from 3.8a on: the end reported is the
+/// program's own, and the text can be somebody else's. The scope removes the
+/// pane in these cases.
 ///
 /// The scope removes the program's pane and nobody else's. A pane that
 /// somebody put in the same window, or a hook of the user's did, keeps the
@@ -711,9 +712,9 @@ extension Server {
     /// tmux executes two or more arguments directly, and hands a single one to
     /// the default shell as a command line. A program with no arguments is
     /// therefore started by `env`, which executes it in its own place, prints
-    /// nothing of its own and changes no variable. A shell would do neither:
-    /// bash warns of a locale that is not installed, and `SHELLOPTS` can have
-    /// it print what it runs.
+    /// nothing when it can and changes no variable. A shell can print: bash
+    /// warns of a locale that is not installed, and `SHELLOPTS` can have it
+    /// show what it runs.
     ///
     /// `env` reads a name with `=` in it as a variable. `nice` does not, and
     /// executes the program the same way.
@@ -979,16 +980,22 @@ extension Server {
         /// program has ended or has closed its terminal. A pane without one
         /// passes when the command it was started with is still the one tmux
         /// recorded at the launch, which a respawn with another command
-        /// changes. tmux 3.8 gives no way to tell a pane that was respawned
-        /// with the same command, with none or with `-E`, once its terminal is
-        /// closed as well.
+        /// changes, and it still names a terminal. After 3.8 itself, a pane
+        /// that was emptied with `respawn-pane -E` names none, and tmux would
+        /// never report an end for it.
+        /// https://github.com/tmux/tmux/blob/3.8a/spawn.c#L459-L467
+        ///
+        /// Nothing tells a pane that was respawned with the same command or
+        /// with none once its terminal is closed as well, nor one that 3.8
+        /// emptied.
         static func pane(
             _ id: PaneID,
             running processID: Int?,
             of incarnation: ServerIncarnation
         ) -> Self {
             let withoutTerminal = FormatCondition.all(
-                .equals("pane_pid", ""), hasRecordedCommand)
+                .equals("pane_pid", ""), FormatCondition(text: "#{!=:#{pane_tty},}"),
+                hasRecordedCommand)
             let holds = processID.map {
                 "#{||:\(FormatCondition.equals("pane_pid", $0).text),\(withoutTerminal.text)}"
             }

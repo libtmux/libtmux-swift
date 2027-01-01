@@ -931,6 +931,33 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "a pane somebody emptied is told from the program's, except on tmux 3.8 itself",
+        .enabled(if: laneAtLeast(3, 8), "respawn-pane -E needs tmux 3.8"))
+    func emptiedPane() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let isShown = laneAtLeast(3, 8, "a")
+            let pane = try await server.withProgram(["sleep", "600"], in: session) { program in
+                let emptied = try await server.run(
+                    TmuxCommand(
+                        "respawn-pane", ["-k", "-E", "-t", program.pane.id.rawValue]))
+                #expect(emptied.isSuccess)
+                if isShown {
+                    await #expect(throws: TmuxError.staleServerValue) {
+                        try await program.wait(timeout: .seconds(5))
+                    }
+                } else {
+                    // The end is the program's own, from the respawn.
+                    #expect(
+                        try await program.wait(timeout: .seconds(5)) == .signalled(.hangUp))
+                }
+                return program.pane
+            }
+            #expect((try await server.pane(pane.id) != nil) == isShown)
+        }
+    }
+
     @Test("output above the byte bound of a read is cut to its newest rows, and the exit is kept")
     func outputAboveTheByteBound() async throws {
         try await withTmuxServer { server in
