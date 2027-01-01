@@ -855,6 +855,9 @@ struct ProgramTests {
     func windowWithoutAnAnswer(_ answering: String) async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
+            // tmux lists a window once for each session of a group.
+            try await server.run(
+                TmuxCommand("new-session", ["-d", "-t", session.id.rawValue, "-s", "twin"]))
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
             let listed = directory.appendingPathComponent("listed")
@@ -877,6 +880,43 @@ struct ProgramTests {
             let result = try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
             #expect(result.exit == .exited(status: 7))
             #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test(
+        "a pane that holds the window's mark is not taken for the window",
+        arguments: [
+            (#"'sleep 601; : #{pane_start_command}'"#, true),
+            // The very same command, so nothing tells which is the library's.
+            (#"#{pane_start_command}"#, false),
+        ])
+    func paneThatHoldsTheMark(_ command: String, _ isTold: Bool) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            guard case let .socketPath(socket) = server.endpoint else { return }
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let losing = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    #"case " $* " in *" new-window "*) "$real" "$@" > /dev/null; exit 1;; esac"#))
+            // tmux lists the hook's pane ahead of the library's.
+            let split =
+                "'\(tmuxExecutablePath())' -S '\(socket)' split-window -d -b -t #{pane_id} \(command)"
+            try await server.run(
+                TmuxCommand("set-hook", ["-g", "after-new-window", "run-shell \"\(split)\""]))
+            if isTold {
+                let result = try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+                #expect(result.exit == .exited(status: 7))
+            } else {
+                await #expect(throws: TmuxError.self) {
+                    try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+                }
+            }
+            let panes = try await server.panes()
+            #expect(panes.count == (isTold ? 2 : 3))
+            #expect(panes.allSatisfy { !$0.isDead })
         }
     }
 
@@ -1379,6 +1419,93 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "a respawn is told from the program when tmux gave up on the record of the start",
+        arguments: [
+            "'@libtmux-program-start') argument=",
+            "'#{pane_pid} #{pane_start_command} '*) argument=",
+            "'#{pane_pid} #{pane_start_command} '*) argument='#{pane_pid}  '",
+        ], ["exec sleep 617", "echo theirs; exit 42"])
+    func respawnBehindACutRecord(_ cut: String, _ theirs: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            guard case let .socketPath(socket) = server.endpoint else { return }
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let once = directory.appendingPathComponent("once").path
+            // Another client respawns the pane right behind the launch.
+            let overtaken = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*)
+                        if mkdir '\(once)' 2>/dev/null; then
+                            pane=${*#* respawn-pane -k -t }; pane=${pane%% *}
+                            for argument; do
+                                shift
+                                case "$argument" in \(cut);; esac
+                                set -- "$@" "$argument"
+                            done
+                            "$real" "$@"; status=$?
+                            "$real" -S '\(socket)' respawn-pane -k -t "$pane" '\(theirs)'
+                            sleep 0.3; exit $status
+                        fi;;
+                    esac
+                    """))
+            await #expect(throws: TmuxError.staleServerValue) {
+                try await overtaken.runProgram(
+                    ["sleep", "600"], in: session, timeout: .seconds(1))
+            }
+            let left = try #require(
+                try await server.panes().first { $0.id.rawValue != "%0" })
+            #expect(left.isDead == theirs.hasPrefix("echo"))
+        }
+    }
+
+    @Test(
+        "a start that tmux names no process for is left alone beside a hook of the user's",
+        arguments: [true, false])
+    func unnamedStartBesideAHook(_ isRespawned: Bool) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let held = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*)
+                        for argument; do
+                            shift
+                            case "$argument" in '@libtmux-program-start') argument=;; esac
+                            set -- "$@" "$argument"
+                        done;;
+                    esac
+                    """))
+            // The hook runs once the record should have been made, and the
+            // answer behind it names whatever is in the pane by then.
+            let hook =
+                isRespawned
+                ? ##"if-shell -F "#{m:sleep 618,#{pane_start_command}}" "respawn-pane -k 'sleep 619'""##
+                : "display-message -p x"
+            try await server.run(TmuxCommand("set-hook", ["-g", "after-set-option", hook]))
+            await #expect(throws: Support.Versions.heldUp) {
+                try await held.runProgram(["sleep", "618"], in: session, timeout: .seconds(1))
+            }
+            let left = try #require(
+                try await server.panes().first { $0.id.rawValue != "%0" })
+            let state = try await server.run(
+                TmuxCommand(
+                    "display-message",
+                    ["-p", "-t", left.id.rawValue, "#{pane_start_command}, dead #{pane_dead}"]))
+            #expect(state.text == (isRespawned ? "\"sleep 619\"" : "sleep 618") + ", dead 0\n")
+        }
+    }
+
     @Test("a program that ends while a hook of the user's holds the start back reports its exit")
     func blockingHook() async throws {
         try await withTmuxServer { server in
@@ -1650,22 +1777,54 @@ struct ProgramTests {
         }
     }
 
-    @Test("a window whose program could not be started is removed again")
-    func failedLaunchIsRemoved() async throws {
-        // tmux ends what a pane held before it starts the new program, so a
-        // launch that fails leaves a pane that no longer holds the process it
-        // was made with. Here the lane's tmux runs the launch and the answer
-        // says it failed.
+    @Test("a window whose program tmux refused to start is removed again")
+    func refusedLaunchIsRemoved() async throws {
+        // Without `-k` tmux does not end what the pane holds.
         try await expectLaunchIsRemoved(
-            answering: "echo 'respawn pane failed: fork failed' >&2; exit 1",
-            with: .invocationFailed(reason: "respawn pane failed: fork failed"))
+            launching: """
+                for argument; do
+                    shift
+                    [ "$argument" = -k ] || set -- "$@" "$argument"
+                done
+                """)
     }
 
-    @Test("a window whose program cannot be told from another is removed again")
-    func unnamedLaunchIsRemoved() async throws {
+    @Test(
+        "a window whose program could not be started is removed again",
+        .enabled(if: canLimitProcesses, "the server's process limit cannot be lowered"))
+    func failedLaunchIsRemoved() async throws {
+        // tmux ends what a pane held before it starts the new program, so a
+        // fork that fails leaves a pane that holds nothing.
         try await expectLaunchIsRemoved(
-            answering: "kill -9 $$",
-            with: .invocationFailed(reason: "the tmux client did not finish its answer"))
+            launching: """
+                server=$("$real" -S "$socket" display-message -p '#{pid}')
+                prlimit --pid "$server" --nproc=1:
+                "$real" "$@"; status=$?
+                prlimit --pid "$server" --nproc="$(ulimit -H -u):"
+                exit $status
+                """)
+    }
+
+    @Test("a program whose start was not answered is found by the record of it")
+    func unansweredLaunch() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let losing = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*) "$real" "$@" > /dev/null; sleep 0.3; kill -9 $$;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            let result = try await losing.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(try await server.panes().map(\.id) == before)
+        }
     }
 
     /// `sh` for a ``shim(in:_:)`` that empties every check of a request while
@@ -1786,31 +1945,41 @@ struct ProgramTests {
         }
     }
 
-    /// Has the lane's tmux run a launch, answers it with `answer` and checks
-    /// that the window made for it is gone.
-    private func expectLaunchIsRemoved(
-        answering answer: String,
-        with error: TmuxError
-    ) async throws {
+    /// Has `launching` change the launch or run it, and checks that the error is
+    /// what tmux said and that the window made for the program is gone.
+    private func expectLaunchIsRemoved(launching: String) async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
+            guard case let .socketPath(socket) = server.endpoint else { return }
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
-            let answering = Server(
+            let failing = Server(
                 endpoint: server.endpoint,
                 tmuxExecutable: try shim(
                     in: directory,
                     """
+                    socket='\(socket)'
                     case " $* " in
-                    *" respawn-pane "*) "$real" "$@" > /dev/null; \(answer);;
+                    *" respawn-pane "*)
+                    \(launching);;
                     esac
                     """))
             let before = try await server.panes().map(\.id)
-            await #expect(throws: error) {
-                try await answering.runProgram(["sleep", "600"], in: session)
+            await #expect {
+                try await failing.runProgram(["sleep", "600"], in: session)
+            } throws: { error in
+                guard case let .invocationFailed(reason) = error as? TmuxError else {
+                    return false
+                }
+                return reason.contains("respawn pane failed")
             }
             #expect(try await server.panes().map(\.id) == before)
             #expect(try await server.sessions().map(\.windowCount) == [session.windowCount])
         }
     }
 }
+
+/// Whether a case can have the tmux server fail to fork. The superuser's
+/// processes are not limited.
+private let canLimitProcesses =
+    FileManager.default.isExecutableFile(atPath: "/usr/bin/prlimit") && getuid() != 0
