@@ -160,7 +160,25 @@
       ],
       "commands" : [
         {
-          "command" : "new-window"
+          "command" : "if-shell",
+          "flags" : [
+            "-F",
+            "-t"
+          ]
+        },
+        {
+          "command" : "new-window",
+          "flags" : [
+            "-P",
+            "-F"
+          ]
+        },
+        {
+          "command" : "list-panes",
+          "flags" : [
+            "-a",
+            "-F"
+          ]
         },
         {
           "command" : "set-option",
@@ -178,7 +196,8 @@
         {
           "command" : "display-message",
           "flags" : [
-            "-p"
+            "-p",
+            "-l"
           ]
         },
         {
@@ -190,11 +209,7 @@
           ]
         },
         {
-          "command" : "run-shell",
-          "flags" : [
-            "-b",
-            "-t"
-          ]
+          "command" : "run-shell"
         },
         {
           "command" : "kill-pane"
