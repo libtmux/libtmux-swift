@@ -1342,6 +1342,30 @@ struct ProgramTests {
         }
     }
 
+    @Test("a pane somebody respawned before the program started keeps what is in it")
+    func respawnAheadOfTheStart() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            try await server.run(
+                TmuxCommand("set-hook", ["-g", "after-set-option", #"run-shell "sleep 1""#]))
+            let other = Task {
+                #expect(try await waitUntil { try await server.panes().count == 2 })
+                let pane = try #require(try await server.panes().last)
+                try await server.respawn(pane, running: ["sleep", "615"])
+                return pane.id
+            }
+            await #expect(throws: TmuxError.staleServerValue) {
+                try await server.runProgram(["true"], in: session)
+            }
+            let id = try await other.value
+            let state = try await server.run(
+                TmuxCommand(
+                    "display-message",
+                    ["-p", "-t", id.rawValue, "#{pane_start_command}, dead #{pane_dead}"]))
+            #expect(state.text == "sleep 615, dead 0\n")
+        }
+    }
+
     @Test("a program that closed its terminal and ignores SIGHUP is still reached by a signal")
     func signalWithoutATerminal() async throws {
         try await withTmuxServer { server in

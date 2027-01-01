@@ -678,16 +678,18 @@ extension Server {
             ]
         }
         var request = ProgramRequest()
+        request.preparation = [
+            ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
+            // tmux writes a line into a dead pane by default, below the
+            // program's output; the output is returned as printed.
+            ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
+        ]
         // `respawn-pane` runs no hook, so nothing comes between it and the
         // command after it. That one records all there is to know about the
         // start: a hook of the user's can hold back the commands that follow
         // until the program has ended, or until another client has respawned
         // the pane.
         request.commands = [
-            ["set-option", "-p", "-t", target, "remain-on-exit", "on"],
-            // tmux writes a line into a dead pane by default, below the
-            // program's output; the output is returned as printed.
-            ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
             ["respawn-pane", "-k", "-t", target] + launch, record("#{pane_pid}"),
             recorded(request),
         ]
@@ -1057,16 +1059,20 @@ extension Server {
         func refuted(_ condition: FormatCondition) -> String {
             read(FormatCondition(text: "#{==:\(condition.text),0}"))
         }
-        var batch = [
+        let check = [
             "-F", refuted(sameDaemon), restarted, "", ";",
             "if-shell", "-F", "-t", fence.target, refuted(fence.condition), stale, "", ";",
             "if-shell", "-F", "-t", fence.target, read(.all(sameDaemon, fence.condition)), "",
             unread,
         ]
-        for command in request.commands + [request.end] {
-            batch.append(";")
-            batch += command.map(tmuxArgumentData)
+        func list(_ commands: [[String]]) -> [String] {
+            commands.flatMap { [";"] + $0.map(tmuxArgumentData) }
         }
+        var batch = check
+        if !request.preparation.isEmpty {
+            batch += list(request.preparation) + [";", "if-shell"] + check
+        }
+        batch += list(request.commands + [request.end])
         let command = TmuxCommand("if-shell", batch)
         for _ in 1...Support.Versions.heldUpAttempts {
             let reply = try await runIsolated(
@@ -1092,6 +1098,9 @@ private struct ProgramRequest {
     let mark =
         "libtmux-program-"
         + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    /// What runs ahead of the commands. Both are behind the fences: a hook of
+    /// the user's can hold the commands back after any of these.
+    var preparation: [[String]] = []
     var commands: [[String]] = []
 
     static let separator = String(FormatProjection.separator)
