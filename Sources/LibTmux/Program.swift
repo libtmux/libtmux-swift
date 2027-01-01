@@ -145,8 +145,10 @@ public actor Program {
 
     private let server: Server
     /// The process tmux started for the program. It tells the program's pane
-    /// from the same pane after somebody respawned it.
-    private let processID: Int
+    /// from the same pane after somebody respawned it. From 3.8 it is unknown
+    /// when the program was gone before tmux could be asked for it, which
+    /// takes a hook of the user's that blocks the start.
+    private let processID: Int?
     private var exit: ProgramExit?
     private var isReleased = false
 
@@ -156,7 +158,7 @@ public actor Program {
     /// How long a program has to end after each signal the scope sends it.
     static let terminationGrace = Duration.seconds(2)
 
-    init(server: Server, pane: Pane, processID: Int) {
+    init(server: Server, pane: Pane, processID: Int?) {
         self.server = server
         self.pane = pane
         self.processID = processID
@@ -615,22 +617,29 @@ extension Server {
 
     /// Starts the program in the pane that waits.
     ///
-    /// - Returns: the process tmux started.
+    /// - Returns: the process tmux started, or `nil` when it was gone before
+    ///   tmux could be asked for it.
     private func launchedProcess(
         _ launch: [String],
         in id: PaneID,
         fencedBy waiting: ProgramFence,
         thenBy owned: ProgramFence
-    ) async throws(TmuxError) -> Int {
+    ) async throws(TmuxError) -> Int? {
         let target = id.rawValue
-        // The command is recorded and the process read in the invocation that
-        // starts the program, so nothing else can be in the pane yet.
-        func reading(_ request: ProgramRequest) -> [[String]] {
+        // All of this happens in the invocation that starts the program, so
+        // nothing else can be in the pane yet. The process is read first: a
+        // hook of the user's can hold the other commands back until the
+        // program has ended.
+        func recording(_ request: ProgramRequest) -> [[String]] {
             [
                 ["display-message", "-p", "-t", target, request.row("process", ["#{pane_pid}"])],
                 [
                     "set-option", "-p", "-F", "-t", target, ProgramFence.startCommandOption,
                     "#{pane_start_command}",
+                ],
+                [
+                    "display-message", "-p", "-t", target,
+                    request.row("recorded", [ProgramFence.hasRecordedCommand.text]),
                 ],
             ]
         }
@@ -642,21 +651,23 @@ extension Server {
                 // program's output; the output is returned as printed.
                 ["set-option", "-p", "-t", target, "remain-on-exit-format", ""],
                 ["respawn-pane", "-k", "-t", target] + launch,
-            ] + reading(request)
+            ] + recording(request)
         var answer = try await programAnswer(to: request, fencedBy: waiting)
         guard answer.isFinished || answer.rows.contains(where: { $0.tag == "process" }) else {
             throw .invocationFailed(reason: answer.reason)
         }
+        var process: String?
         for _ in 1...Support.Versions.heldUpAttempts {
-            if let process = answer.row("process"), answer.isFinished {
-                guard let text = process.fields.first, let processID = Int(text), processID > 0
-                else {
+            process = process ?? answer.row("process")?.fields.first
+            if let process, answer.row("recorded")?.fields == ["1"] {
+                if process.isEmpty { return nil }
+                guard let processID = Int(process), processID > 0 else {
                     throw .invocationFailed(reason: "tmux did not name the process it started")
                 }
                 return processID
             }
             request = ProgramRequest()
-            request.commands = reading(request)
+            request.commands = recording(request)
             answer = try await programAnswer(to: request, fencedBy: owned)
         }
         throw Support.Versions.heldUp
@@ -704,7 +715,7 @@ extension Server {
     /// How the program in `pane` ended, or `nil` while it runs.
     fileprivate func programExit(
         in pane: Pane,
-        running processID: Int
+        running processID: Int?
     ) async throws(TmuxError) -> ProgramExit? {
         let fields = try await programRow(
             ["#{pane_dead_status}", "#{pane_dead_signal}"], of: pane.id,
@@ -750,12 +761,13 @@ extension Server {
     /// then.
     fileprivate func signalProgram(
         in pane: Pane,
-        running processID: Int,
+        running processID: Int?,
         with signal: ProgramSignal
     ) async throws(TmuxError) {
         guard signal.number > 0 else {
             throw .invocationFailed(reason: "a signal number is positive")
         }
+        guard let processID else { return }
         let collected = "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}"
         let script = "#{?\(collected),:,kill -\(signal.number) \(processID)} 2>/dev/null; :"
         var request = ProgramRequest()
@@ -783,7 +795,7 @@ extension Server {
     /// would cost `runProgram` the exit it already holds.
     fileprivate func programOutput(
         _ pane: Pane,
-        running processID: Int,
+        running processID: Int?,
         maximumLines: Int
     ) async throws(TmuxError) -> PaneCapture {
         try Self.requireRowCount(maximumLines)
@@ -810,7 +822,7 @@ extension Server {
     /// the newest `maximumLines` of them.
     private func programRows(
         _ pane: Pane,
-        running processID: Int,
+        running processID: Int?,
         scrollback: Int,
         maximumLines: Int
     ) async throws(TmuxError) -> PaneCapture {
@@ -852,7 +864,7 @@ extension Server {
     /// Removes the pane a program ran in, and with it the window made for it.
     fileprivate func removeProgramPane(
         _ pane: Pane,
-        running processID: Int
+        running processID: Int?
     ) async throws(TmuxError) {
         let fence = ProgramFence.pane(pane, running: processID)
         if let failure = await removedProgramPane(pane.id, fencedBy: fence) {
@@ -921,28 +933,37 @@ extension Server {
         /// program has ended or has closed its terminal. A pane without one
         /// passes when the command it was started with is still the one tmux
         /// recorded at the launch, which a respawn with another command
-        /// changes. A pane respawned with the same command, or with none,
-        /// whose terminal is closed as well is the one case tmux 3.8 gives no
-        /// way to tell apart.
+        /// changes. tmux 3.8 gives no way to tell a pane that was respawned
+        /// with the same command, with none or with `-E`, once its terminal is
+        /// closed as well.
         static func pane(
             _ id: PaneID,
-            running processID: Int,
+            running processID: Int?,
             of incarnation: ServerIncarnation
         ) -> Self {
-            let sameCommand = "#{==:#{pane_start_command},#{\(startCommandOption)}}"
-            let ended = "#{&&:#{==:#{pane_pid},},\(sameCommand)}"
-            let process = FormatCondition(
-                text: "#{||:#{==:#{pane_pid},\(processID)},\(ended)}")
+            let withoutTerminal = FormatCondition.all(
+                .equals("pane_pid", ""), hasRecordedCommand)
+            let holds = processID.map {
+                "#{||:\(FormatCondition.equals("pane_pid", $0).text),\(withoutTerminal.text)}"
+            }
             return Self(
                 incarnation: incarnation, target: id.rawValue,
-                condition: .all(.equals("pane_id", id.rawValue), process))
+                condition: .all(
+                    .equals("pane_id", id.rawValue),
+                    FormatCondition(text: holds ?? withoutTerminal.text)))
         }
 
         /// The pane option that holds the command the program was started
         /// with, as tmux spells it in `pane_start_command`.
         static let startCommandOption = "@libtmux-program-start"
 
-        static func pane(_ pane: Pane, running processID: Int) -> Self {
+        /// Whether a pane was started with the command recorded in it. An
+        /// empty record is what a server that was held up leaves, and is none.
+        static let hasRecordedCommand = FormatCondition.all(
+            FormatCondition(text: "#{!=:#{\(startCommandOption)},}"),
+            FormatCondition(text: "#{==:#{pane_start_command},#{\(startCommandOption)}}"))
+
+        static func pane(_ pane: Pane, running processID: Int?) -> Self {
             .pane(pane.id, running: processID, of: pane.incarnation)
         }
     }

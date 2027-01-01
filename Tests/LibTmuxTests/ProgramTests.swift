@@ -1043,6 +1043,56 @@ struct ProgramTests {
         }
     }
 
+    @Test(
+        "a record of the command that tmux gave up on is made again",
+        arguments: ["#{pane_start_command}", "@libtmux-program-start"])
+    func recordCutShort(_ argument: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let once = directory.appendingPathComponent("once")
+            // Held up, tmux reads an empty value here, or an empty name, which
+            // ends the list right after the program has started.
+            let held = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case " $* " in
+                    *" respawn-pane "*)
+                        if mkdir '\(once.path)' 2>/dev/null; then
+                            for argument; do
+                                shift
+                                case "$argument" in '\(argument)') argument=;; esac
+                                set -- "$@" "$argument"
+                            done
+                        fi;;
+                    esac
+                    """))
+            let before = try await server.panes().map(\.id)
+            let result = try await held.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(FileManager.default.fileExists(atPath: once.path))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test(
+        "a program that ends while a hook of the user's holds the start back reports its exit",
+        arguments: ["after-respawn-pane", "after-set-option"])
+    func blockingHook(_ hook: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let before = try await server.panes().map(\.id)
+            try await server.run(
+                TmuxCommand("set-hook", ["-g", hook, #"run-shell "sleep 0.3""#]))
+            let result = try await server.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
+            #expect(result.exit == .exited(status: 7))
+            #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
     @Test("a program that closed its terminal and ignores SIGHUP is still reached by a signal")
     func signalWithoutATerminal() async throws {
         try await withTmuxServer { server in
