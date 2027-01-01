@@ -1249,16 +1249,20 @@ struct ProgramTests {
 
     @Test(
         "what tmux gave up on while the program started is asked for again",
-        arguments: ["'#{pane_start_command}'", "'@libtmux-program-start'", "*'#{pane_pid}'*"])
-    func startCutShort(_ pattern: String) async throws {
+        arguments: [
+            ("'#{pane_pid} #{pane_start_command} '*", "''"),
+            ("'#{pane_pid} #{pane_start_command} '*", "'#{pane_pid}  '"),
+            ("'@libtmux-program-start'", "''"),
+            ("*'#{=12:@libtmux-program-start}'*", "''"),
+        ])
+    func startCutShort(_ pattern: String, _ rest: String) async throws {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
             let directory = try scratchDirectory()
             defer { removeScratch(directory) }
             let once = directory.appendingPathComponent("once")
-            // Held up, tmux reads an empty value here, or an empty name, which
-            // ends the list right after the program has started. The program
-            // has ended when it is asked again.
+            // Held up, tmux expands nothing from some point of an argument on.
+            // The program has ended when it is asked again.
             let held = Server(
                 endpoint: server.endpoint,
                 tmuxExecutable: try shim(
@@ -1269,7 +1273,7 @@ struct ProgramTests {
                         if mkdir '\(once.path)' 2>/dev/null; then
                             for argument; do
                                 shift
-                                case "$argument" in \(pattern)) argument=;; esac
+                                case "$argument" in \(pattern)) argument=\(rest);; esac
                                 set -- "$@" "$argument"
                             done
                             "$real" "$@"; status=$?
@@ -1295,6 +1299,46 @@ struct ProgramTests {
             let result = try await server.runProgram(["/bin/sh", "-c", "exit 7"], in: session)
             #expect(result.exit == .exited(status: 7))
             #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test(
+        "a respawn that has ended is told from the program beside a slow hook of the user's",
+        arguments: [
+            "window-renamed", "window-layout-changed", "pane-died", "after-set-option",
+            "after-display-message",
+        ])
+    func endedRespawnBesideASlowHook(_ hook: String) async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            try await server.run(TmuxCommand("set-hook", ["-g", hook, #"run-shell "sleep 1""#]))
+            // Another client respawns the pane as soon as tmux has started the
+            // program in it. An `after-` hook still holds the start back then.
+            let other = Task {
+                let started = TmuxCommand(
+                    "list-panes",
+                    [
+                        "-a", "-F", "#{pane_start_command}", "-f",
+                        "#{m:sleep 614,#{pane_start_command}}",
+                    ])
+                #expect(try await waitUntil { try await !server.run(started).text.isEmpty })
+                let pane = try #require(
+                    try await server.panes().first { $0.id.rawValue != "%0" })
+                try await server.respawn(
+                    pane, running: ["/bin/sh", "-c", "echo theirs; exit 42"])
+                #expect(try await waitUntil { try await server.pane(pane.id)?.isDead == true })
+                return pane.id
+            }
+            await #expect(throws: TmuxError.staleServerValue) {
+                try await server.withProgram(["sleep", "614"], in: session) { program in
+                    _ = try await other.value
+                    let theirs = try? await program.output(maximumLines: 10)
+                    #expect(theirs == nil)
+                    return try await program.wait(timeout: .seconds(1))
+                }
+            }
+            let pane = try await other.value
+            #expect(try await server.pane(pane)?.isDead == true)
         }
     }
 
