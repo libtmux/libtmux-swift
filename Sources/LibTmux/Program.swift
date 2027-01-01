@@ -804,15 +804,19 @@ extension Server {
         let script = Self.signalScript(
             signal, to: processID, childOf: pane.incarnation.processID)
         var request = ProgramRequest()
-        // The client does not wait for the script, which prints nothing: a
-        // 3.7 server crashes when it prints for a client that has died.
+        // tmux drops what an `if-shell` prints, and runs nothing when it exits
+        // 1 and no other command is given. What `run-shell` prints, and a
+        // status other than 0, tmux draws over a pane or writes to the client,
+        // and a 3.7 server crashes when that client has died. The script
+        // prints nothing, and its shell can still fail or be killed.
+        // https://github.com/tmux/tmux/blob/3.7/cmd-run-shell.c#L79-L105
         // https://github.com/tmux/tmux/blob/3.7/file.c#L183-L191
         request.commands = [
-            ["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]
+            ["if-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script); exit 1'", ""]
         ]
         let answer = try await programAnswer(
             to: request, fencedBy: .pane(pane, running: processID))
-        guard answer.isFinished else { throw answer.failure(of: "run-shell") }
+        guard answer.isFinished else { throw answer.failure(of: "if-shell") }
     }
 
     /// `sh` that signals a process while it is a child of `parent`.

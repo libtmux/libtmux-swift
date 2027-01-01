@@ -1477,11 +1477,13 @@ struct ProgramTests {
                 tmuxExecutable: try shim(
                     in: directory,
                     """
-                    case " $* " in
-                    *" run-shell "*libtmux-program-*)
+                    case "$*" in
+                    *"/bin/sh -c 'parent="*)
                         for argument; do
                             shift
-                            case "$argument" in "/bin/sh -c "*) argument="sleep 0.5; $argument";; esac
+                            case "$argument" in
+                            "/bin/sh -c "*) argument="sleep 0.5; echo noise; $argument";;
+                            esac
                             set -- "$@" "$argument"
                         done
                         "$real" "$@" & client=$!
@@ -1496,6 +1498,42 @@ struct ProgramTests {
                     try await program.wait(timeout: .seconds(5)) == .signalled(.terminate))
             }
             #expect(try await server.panes().map(\.id) == before)
+        }
+    }
+
+    @Test("a signal whose shell prints and fails draws over no pane")
+    func signalThatFails() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let done = directory.appendingPathComponent("done").path
+            let failing = Server(
+                endpoint: server.endpoint,
+                tmuxExecutable: try shim(
+                    in: directory,
+                    """
+                    case "$*" in
+                    *"/bin/sh -c 'parent="*)
+                        for argument; do
+                            shift
+                            case "$argument" in
+                            "/bin/sh -c "*)
+                                argument="echo noise; $argument; : > '\(done)'; exit 3";;
+                            esac
+                            set -- "$@" "$argument"
+                        done;;
+                    esac
+                    """))
+            try await failing.withProgram(["sleep", "600"], in: session) { program in
+                try await program.terminate()
+                #expect(try await program.wait(timeout: .seconds(5)) == .signalled(.terminate))
+                #expect(try await waitUntil { FileManager.default.fileExists(atPath: done) })
+                try await Task.sleep(for: .milliseconds(200))
+                let modes = try await server.run(
+                    TmuxCommand("list-panes", ["-a", "-F", "#{pane_in_mode}"]))
+                #expect(modes.text == "0\n0\n")
+            }
         }
     }
 
