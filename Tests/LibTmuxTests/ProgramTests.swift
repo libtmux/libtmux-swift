@@ -15,6 +15,18 @@ import TmuxFixture
 private let laneRunsPrograms =
     tmuxLaneRelease().map { $0 >= TmuxFeature.ownedProgram.minimum } ?? false
 
+/// Writes an executable script.
+///
+/// A child writes it. Another test that starts a process while this one holds
+/// the file open for writing hands the open file to that process, and until
+/// it is closed there the script cannot be executed: "Text file busy".
+private func writeScript(_ script: String, to path: String) throws {
+    let written = try #require(
+        spawnCapturing(
+            "/bin/sh", ["-c", #"printf %s "$2" > "$1" && chmod 755 "$1""#, "sh", path, script]))
+    try #require(written.status == 0, Comment(rawValue: written.error))
+}
+
 // MARK: - Rules that need no tmux
 
 @Suite("owned programs: rules")
@@ -66,10 +78,7 @@ struct ProgramRuleTests {
         let path = "PATH=\(directory.path):/usr/bin:/bin"
         for name in ["-dashed", "a=b", "-a=b", "one $HOME;exit 9"] {
             let program = directory.appendingPathComponent(name)
-            try "#!/bin/sh\necho ran\nexit 5\n"
-                .write(to: program, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755], ofItemAtPath: program.path)
+            try writeScript("#!/bin/sh\necho ran\nexit 5\n", to: program.path)
             for spelling in [name, program.path] {
                 let found = try #require(
                     spawnCapturing(
@@ -286,8 +295,7 @@ struct ProgramTests {
 
     /// Writes an executable that exits 5.
     private func writeExecutable(at url: URL) throws {
-        try "#!/bin/sh\nexit 5\n".write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        try writeScript("#!/bin/sh\nexit 5\n", to: url.path)
     }
 
     /// What a count of `rows` left out is reported as on the lane's tmux,
@@ -446,17 +454,16 @@ struct ProgramTests {
             let program = directory.appendingPathComponent("print-variables")
             // awk reads none of these variables for itself. It waits for a line
             // that never comes, so its own is on the screen by then.
-            try """
-            #!/usr/bin/awk -f
-            BEGIN {
-                print ENVIRON["LC_ALL"] "|" ENVIRON["SHELLOPTS"] "|" ENVIRON["BASH_ENV"]
-                fflush()
-                getline line < "-"
-            }
+            let script = """
+                #!/usr/bin/awk -f
+                BEGIN {
+                    print ENVIRON["LC_ALL"] "|" ENVIRON["SHELLOPTS"] "|" ENVIRON["BASH_ENV"]
+                    fflush()
+                    getline line < "-"
+                }
 
-            """.write(to: program, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755], ofItemAtPath: program.path)
+                """
+            try writeScript(script, to: program.path)
             let noise = directory.appendingPathComponent("noise")
             try "echo noise\n".write(to: noise, atomically: true, encoding: .utf8)
             let variables = [
@@ -777,8 +784,7 @@ struct ProgramTests {
     private func shim(in directory: URL, _ body: String) throws -> String {
         let url = directory.appendingPathComponent("tmux-shim")
         let script = "#!/bin/sh\nreal='\(tmuxExecutablePath())'\n\(body)\nexec \"$real\" \"$@\"\n"
-        try script.write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        try writeScript(script, to: url.path)
         return url.path
     }
 
