@@ -97,6 +97,9 @@ public enum ProgramExit: Sendable, Hashable {
 
 /// The newest rows of a program's pane, and how many older ones are missing.
 ///
+/// The end of what the program printed can be missing as well. tmux does not
+/// report that, so nothing here does.
+///
 /// versionadded: 0.1.2
 public struct ProgramOutput: Sendable, Hashable {
     /// The rows, from the oldest to the newest.
@@ -109,7 +112,7 @@ public struct ProgramOutput: Sendable, Hashable {
     /// tmux itself discards the oldest rows once the scrollback holds as many
     /// as the `history-limit` option allows, and counts them from 3.8 on.
     public enum DroppedLines: Sendable, Hashable {
-        /// This many: 0 says that nothing is missing.
+        /// This many: 0 says that none of the older rows is missing.
         case exactly(Int)
         /// This many, and tmux may have discarded others without a count, as
         /// 3.7 does, and every release while `history-limit` is 0.
@@ -363,6 +366,10 @@ extension Server {
     /// bytes the program wrote. Its end can be missing when the program exits
     /// right after writing. That was seen on every tmux release tested, 3.8
     /// included. The exit status and signal are exact.
+    ///
+    /// The call waits for the program and not for a process it leaves behind.
+    /// What such a process prints later is not in the output, and its terminal
+    /// closes with the pane.
     ///
     /// The pane is removed by this process. If it dies before the call
     /// returns, the window stays in the session, as for ``Program``.

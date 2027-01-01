@@ -78,7 +78,8 @@ continues on the next row. One read holds 1 MiB at most, and tmux discards the
 oldest rows above its `history-limit`. ``ProgramOutput/droppedLines`` says how
 many rows are missing. tmux counts the ones it discards from 3.8 on, so on 3.7
 the number is a lower bound. The end of the output can be missing when the
-program exits right after writing.
+program exits right after writing. A process the program leaves behind is not
+waited for, and its terminal closes with the pane.
 
 ``Program/terminate(with:)`` signals the one process tmux started, and not its
 process group. The pane is removed by the process that made it: if that process
