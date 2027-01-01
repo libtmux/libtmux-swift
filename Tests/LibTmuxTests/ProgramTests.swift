@@ -1160,9 +1160,28 @@ struct ProgramTests {
         try await withTmuxServer { server in
             let session = try await bootstrap(server)
             let before = try await server.panes().map(\.id)
-            await #expect {
+            func run(_ count: Int) async throws -> ProgramExit {
                 try await server.runProgram(
-                    ["true", String(repeating: "x", count: 20_000)], in: session)
+                    ["true", String(repeating: "x", count: count)], in: session
+                ).exit
+            }
+            // The longest argument that fits is run, and every longer one is
+            // refused with its size.
+            var count = 20_000
+            var refusals = 0
+            while refusals < 5 {
+                do {
+                    #expect(try await run(count) == .exited(status: 0))
+                    break
+                } catch let TmuxError.commandTooLarge(actualBytes, maximumBytes) {
+                    #expect(try await server.panes().map(\.id) == before)
+                    count -= actualBytes - maximumBytes
+                    refusals += 1
+                }
+            }
+            #expect((1..<5).contains(refusals))
+            await #expect {
+                _ = try await run(count + 1)
             } throws: { error in
                 guard case .commandTooLarge = error as? TmuxError else { return false }
                 return true

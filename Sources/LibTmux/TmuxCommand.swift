@@ -24,8 +24,11 @@ public struct TmuxCommand: Sendable, Hashable {
     }
 }
 
-// tmux packs argv after a four-byte argc in its 16 KiB command message.
-private let maximumTmuxCommandPayloadBytes = 16_380
+// tmux packs argv after a four-byte argc, in a message of 16 KiB that begins
+// with a header of 16 bytes. Its client checks the size without the header and
+// then fails to send the message.
+// https://github.com/tmux/tmux/blob/3.8/client.c#L374-L377
+private let maximumTmuxCommandPayloadBytes = 16_384 - 16 - 4
 
 func requireTmuxCommandFits(_ arguments: [String]) throws(TmuxError) {
     var actualBytes = 0
