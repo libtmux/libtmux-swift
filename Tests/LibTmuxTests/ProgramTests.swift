@@ -92,6 +92,30 @@ struct ProgramRuleTests {
         }
     }
 
+    @Test("a signal is sent to a child of the server, and not to a process that got its number")
+    func signalScript() async throws {
+        // The shell stands for tmux: the process it starts is its child, and
+        // no child of this test.
+        for shell in ["/bin/sh", "/bin/bash"]
+        where FileManager.default.isExecutableFile(atPath: shell) {
+            for (isChild, status) in [(true, Int32(128 + 15)), (false, 3)] {
+                let parent = isChild ? "$$" : "$PPID"
+                let script = Server.signalScript(.terminate, to: 424_242, childOf: 515_151)
+                    .replacingOccurrences(of: "424242", with: "$child")
+                    .replacingOccurrences(of: "515151", with: parent)
+                #expect(!script.contains("'") && !script.contains("#"))
+                let result = try #require(
+                    spawnCapturing(
+                        shell,
+                        [
+                            "-c",
+                            "sh -c 'sleep 1; exit 3' & child=$!; \(script); wait $child; echo $?",
+                        ]))
+                #expect(result.output == "\(status)\n", "\(shell) \(isChild)")
+            }
+        }
+    }
+
     @Test("the gates read the releases the capability table gives")
     func gatesReadTheTable() throws {
         let table = Support.Capabilities.self
@@ -1128,6 +1152,35 @@ struct ProgramTests {
             }
             #expect(exit == .signalled(.terminate))
             #expect(!isRunning(processID))
+        }
+    }
+
+    @Test("a process that is not tmux's is not signalled, whatever its number")
+    func signalToAReusedProcessID() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let bystander = Process()
+            bystander.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            bystander.arguments = ["600"]
+            try bystander.run()
+            // The test runner can start it with `SIGTERM` blocked.
+            defer {
+                _ = kill(bystander.processIdentifier, SIGKILL)
+                bystander.waitUntilExit()
+            }
+            // From 3.8 nothing in the pane names the process of a program that
+            // closed its terminal, so only the process itself can.
+            let detach = "trap '' HUP; exec <&- >&- 2>&-; exec sleep 600"
+            try await server.withProgram(["/bin/sh", "-c", detach], in: session) { program in
+                #expect(try await program.wait(timeout: .milliseconds(500)) == nil)
+                let mistaken = Program(
+                    server: server, pane: program.pane,
+                    processID: Int(bystander.processIdentifier))
+                _ = try? await mistaken.terminate(with: .kill)
+                try await program.terminate()
+                #expect(try await program.wait(timeout: .seconds(30)) == .signalled(.terminate))
+            }
+            #expect(bystander.isRunning)
         }
     }
 

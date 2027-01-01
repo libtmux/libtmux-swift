@@ -227,10 +227,10 @@ public actor Program {
     /// Asks tmux to send the program a signal, and returns without waiting for
     /// the program to end. Call ``wait(timeout:)`` to see it end.
     ///
-    /// The tmux server sends the signal to the process it started in the pane
-    /// and to no other. It does not signal that process's group, so a process
-    /// the program started is not signalled by this call. A program that has
-    /// already ended is left alone.
+    /// The tmux server sends the signal to the process it started in the pane,
+    /// once it has seen that the process is still its own child. It does not
+    /// signal that process's group, so a process the program started is not
+    /// signalled by this call. A program that has already ended is left alone.
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.
@@ -238,7 +238,8 @@ public actor Program {
     ///   somebody respawned it, before the program's end was read. No signal
     ///   is sent then.
     public func terminate(with signal: ProgramSignal = .terminate) async throws(TmuxError) {
-        guard exit == nil else { return }
+        // A process ID has no meaning once tmux has collected the program.
+        guard try await observe() == nil else { return }
         try await server.signalProgram(in: pane, running: processID, with: signal)
     }
 
@@ -262,12 +263,11 @@ public actor Program {
     /// Ends a program that is still running: `SIGTERM`, and `SIGKILL` when it
     /// has not ended within the grace period.
     func end() async throws(TmuxError) -> ProgramExit {
-        if let ended = try await observe() { return ended }
         for signal in [ProgramSignal.terminate, .kill] {
             try await terminate(with: signal)
             if let ended = try await wait(timeout: Self.terminationGrace) { return ended }
         }
-        throw .invocationFailed(reason: "the program was still running after SIGKILL")
+        throw .invocationFailed(reason: "tmux reported no end of the program after SIGKILL")
     }
 
     /// Ends the program if it still runs and removes its pane.
@@ -753,12 +753,9 @@ extension Server {
     /// Has the tmux server signal the process it started in `pane`.
     ///
     /// The server runs `kill` itself, so the number is used where it means
-    /// something. It is the one tmux gave the process it started, and the
-    /// check ahead of the signal compares the pane with it. `#{pane_pid}`
-    /// would not do here: from 3.8 it is empty once the program has closed its
-    /// terminal, which a program that ignores `SIGHUP` outlives. A process ID
-    /// has no meaning once tmux has collected the program, so nothing is sent
-    /// then.
+    /// something. It is the one tmux gave the process it started: from 3.8
+    /// `#{pane_pid}` is empty once the program has closed its terminal, which
+    /// a program that ignores `SIGHUP` outlives.
     fileprivate func signalProgram(
         in pane: Pane,
         running processID: Int?,
@@ -768,15 +765,41 @@ extension Server {
             throw .invocationFailed(reason: "a signal number is positive")
         }
         guard let processID else { return }
-        let collected = "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}"
-        let script = "#{?\(collected),:,kill -\(signal.number) \(processID)} 2>/dev/null; :"
-        var request = ProgramRequest()
-        request.commands = [
-            ["run-shell", "-b", "-t", pane.id.rawValue, "/bin/sh -c '\(script)'"]
-        ]
-        let answer = try await programAnswer(
-            to: request, fencedBy: .pane(pane, running: processID))
-        guard answer.isFinished else { throw answer.failure(of: "run-shell") }
+        for _ in 1...Support.Versions.heldUpAttempts {
+            var request = ProgramRequest()
+            let script = Self.signalScript(
+                signal, to: processID, childOf: pane.incarnation.processID)
+            request.commands = [
+                ["run-shell", "/bin/sh -c '\(script); echo \(request.mark)-ran'"]
+            ]
+            let answer = try await programAnswer(
+                to: request, fencedBy: .pane(pane, running: processID))
+            guard answer.isFinished else { throw answer.failure(of: "run-shell") }
+            if answer.lines.contains("\(request.mark)-ran") { return }
+        }
+        throw Support.Versions.heldUp
+    }
+
+    /// `sh` that signals a process while it is a child of `parent`.
+    ///
+    /// Once tmux has collected a process, the system can give its number to
+    /// another one. A process that is still a child of the tmux server has not
+    /// been collected. `ps` is not on every Linux, and `/proc` is only there.
+    /// tmux expands the script as a format and hands it over in single quotes,
+    /// so it holds no `#` and no quote of that kind.
+    static func signalScript(
+        _ signal: ProgramSignal,
+        to processID: Int,
+        childOf parent: Int
+    ) -> String {
+        """
+        parent=; \
+        if [ -r /proc/\(processID)/status ]; then \
+        while read -r key value; do [ "$key" = PPid: ] && parent=$value; done \
+        < /proc/\(processID)/status; \
+        else parent=$(ps -o ppid= -p \(processID)); fi; \
+        [ "$((parent))" = \(parent) ] && kill -\(signal.number) \(processID)
+        """
     }
 
     /// tmux reads the count of rows as a C `int`.
