@@ -71,9 +71,11 @@ public struct ProgramSignal: Sendable, Hashable, CustomStringConvertible {
 ///
 /// versionadded: 0.1.2
 public enum ProgramExit: Sendable, Hashable {
-    /// The program returned this status. tmux reports status 1 for a program
-    /// it could not execute, so that case reads the same as a program that
-    /// ran and returned 1.
+    /// The program returned this status.
+    ///
+    /// A program that could not be executed reads the same as one that ran:
+    /// the status is 1 when it was given arguments. A name without any is
+    /// executed by `env`, which reports 126 or 127 and says why in the output.
     case exited(status: Int32)
     /// A signal ended the program.
     case signalled(ProgramSignal)
@@ -284,6 +286,13 @@ public actor Program {
     /// signal that process's group, so a process the program started is not
     /// signalled by this call. A program that has already ended is left alone.
     /// The call does not say whether the signal reached the program.
+    ///
+    /// On Linux the server finds its child in `/proc`. In a container whose
+    /// `/proc` shows the processes of another PID namespace it does not, and no
+    /// signal is sent. A program that runs into its timeout, or is still
+    /// running when its scope ends, ends with its pane then, and the call
+    /// throws ``TmuxError/invocationFailed(reason:)`` once it has waited for
+    /// both signals.
     ///
     /// - Parameter signal: the signal to send. Omitted, it is
     ///   ``ProgramSignal/terminate``, which a program can catch to shut down.

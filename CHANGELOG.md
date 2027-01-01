@@ -47,11 +47,12 @@ products, such as documentation, CI and release tooling, are listed here.
 
 ### Fixed
 
-- A command sent to a tmux 3.7 or newer server that was held up for 100 ms is
-  sent again. It threw `TmuxError.serverRestarted` although the server was the
-  same one. (#142)
-- A command that is up to 16 bytes longer than tmux can send throws
-  `TmuxError.commandTooLarge(actualBytes:maximumBytes:)`. It threw
+- **Breaking.** A command sent to a tmux 3.7 or newer server that was held up
+  for 100 ms is sent again, up to 20 times, and then throws
+  `TmuxError.invocationFailed(reason:)`. It threw `TmuxError.serverRestarted`
+  although the server was the same one. (#142)
+- **Breaking.** A command that is up to 16 bytes longer than tmux can send
+  throws `TmuxError.commandTooLarge(actualBytes:maximumBytes:)`. It threw
   `TmuxError.invocationFailed(reason:)` after tmux had failed to send it. (#142)
 - A call that an older daemon cannot read, because that daemon replaced the one
   whose release was checked, throws
