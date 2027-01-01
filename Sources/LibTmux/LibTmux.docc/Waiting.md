@@ -74,13 +74,17 @@ exact.
 
 The output is rows of the pane as tmux drew them, and not the bytes the program
 wrote: escape sequences are gone, and a line longer than the pane is wide
-continues on the next row. One read holds 1 MiB at most, and
-``PaneCapture/droppedLines`` counts the rows left out. The end of the output can
-be missing when the program exits right after writing.
+continues on the next row. One read holds 1 MiB at most, and tmux discards the
+oldest rows above its `history-limit`. ``ProgramOutput/droppedLines`` says how
+many rows are missing. tmux counts the ones it discards from 3.8 on, so on 3.7
+the number is a lower bound. The end of the output can be missing when the
+program exits right after writing.
 
 ``Program/terminate(with:)`` signals the one process tmux started, and not its
 process group. The pane is removed by the process that made it: if that process
-dies first, the window stays in the session with the program in it.
+dies first, the window stays in the session with the program in it. ``Program``
+lists the other cases in which a pane stays, and what tmux 3.8 does not show
+about a pane that somebody respawned.
 
 **You wrote the command: signal it.** Compose a channel into the command and
 block on it. tmux blocks server-side and returns on the signal itself, so

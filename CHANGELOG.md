@@ -25,14 +25,29 @@ products, such as documentation, CI and release tooling, are listed here.
   them, and returns a `ProgramResult`: the `ProgramExit` status or
   `ProgramSignal` it ended with and the newest rows it printed.
   `Server.withProgram(_:in:startDirectory:environment:_:)` hands a scope the
-  running `Program` to wait on, read and end. Both remove the pane when they
-  return, throw or are cancelled. Both need tmux 3.7 or newer and throw
-  `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` on an older
-  daemon before a pane is made. The output is rows of the pane, at most 1 MiB
-  of them, and its end can be missing when the program exits right after
-  writing. A pane somebody respawned is no longer the program's and is left
-  alone, except on tmux 3.8 when it was given the same command, or none, and
-  that has ended. (#142)
+  running `Program` to wait on, read and end. Both need tmux 3.7 or newer and
+  throw `TmuxError.unsupportedTmuxVersion(reported:required:operation:)` on an
+  older daemon before a pane is made.
+
+  Both remove the program's pane when they return, throw or are cancelled. The
+  pane stays only when tmux is held up so often that it never finishes an
+  answer about it, and the call throws then. A pane somebody respawned is no
+  longer the program's and is left alone. tmux 3.8 does not show a respawn with
+  the same command, or with none, once that has ended or closed its terminal,
+  nor one with `-E`: such a pane is read and removed as the program's.
+
+  The output is rows of the pane, at most 1 MiB of them, and its end can be
+  missing when the program exits right after writing. `ProgramOutput` says how
+  many older rows are missing, which is a lower bound on tmux 3.7. (#142)
+
+### Fixed
+
+- A command sent to a tmux 3.7 or newer server that was held up for 100 ms is
+  sent again. It threw `TmuxError.serverRestarted` although the server was the
+  same one. (#142)
+- A command that is up to 16 bytes longer than tmux can send throws
+  `TmuxError.commandTooLarge(actualBytes:maximumBytes:)`. It threw
+  `TmuxError.invocationFailed(reason:)` after tmux had failed to send it. (#142)
 
 ## [0.1.2-alpha.2] - 2026-12-06
 

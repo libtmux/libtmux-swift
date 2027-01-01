@@ -129,6 +129,7 @@ command explains itself on standard error — so
 - ``Server/withProgram(_:in:startDirectory:environment:_:)``
 - ``Program``
 - ``ProgramResult``
+- ``ProgramOutput``
 - ``ProgramExit``
 - ``ProgramSignal``
 

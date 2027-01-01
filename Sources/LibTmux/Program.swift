@@ -146,9 +146,18 @@ public struct ProgramResult: Sendable, Hashable {
 ///
 /// A pane somebody respawned is no longer the program's: the calls throw
 /// ``TmuxError/staleServerValue``, and the scope leaves the pane alone. tmux
-/// 3.8 leaves one case open. A pane respawned with the same command, or with
+/// 3.8 does not show every respawn. A pane that was given the same command, or
 /// none, reads as this program's once the replacement has ended or closed its
-/// terminal.
+/// terminal. One that was emptied with `respawn-pane -E` does so at once: the
+/// end reported is the program's own, and the text can be somebody else's. The
+/// scope removes the pane in these cases.
+///
+/// The scope removes the program's pane and nobody else's. A pane that
+/// somebody put in the same window, or a hook of the user's did, keeps the
+/// window open. The program's pane stays as well when tmux is held up so often
+/// that it never finishes an answer about it. The call that opened the scope
+/// then throws ``TmuxError/invocationFailed(reason:)``, or the error it already
+/// had to throw.
 ///
 /// The scope lives in the process that opened it. If that process dies before
 /// the scope ends, nothing removes the pane: its window stays in the session
@@ -337,8 +346,9 @@ extension Server {
     ///
     /// The arguments reach the program as they are written: tmux executes the
     /// first one with the rest as its arguments, and no shell reads them. The
-    /// program runs in a new window of `session`, which this call removes
-    /// before it returns or throws. Nothing else in the session is changed.
+    /// program runs in a pane in a new window of `session`, and this call
+    /// removes the pane before it returns or throws, with the exceptions
+    /// ``Program`` lists. Nothing else in the session is changed.
     ///
     /// Cancelling the task ends the program and removes the pane, and the call
     /// throws ``TmuxError/cancelled``.
