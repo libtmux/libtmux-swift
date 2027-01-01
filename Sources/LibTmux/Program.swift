@@ -701,9 +701,14 @@ extension Server {
     /// The argument vector tmux is given for `arguments`.
     ///
     /// tmux executes two or more arguments directly, and hands a single one to
-    /// the default shell as a command line. A program with no arguments
-    /// therefore runs through `sh`, which replaces itself with the program and
-    /// reads nothing but its name.
+    /// the default shell as a command line. A program with no arguments is
+    /// therefore started by `env`, which executes it in its own place, prints
+    /// nothing of its own and changes no variable. A shell would do neither:
+    /// bash warns of a locale that is not installed, and `SHELLOPTS` can have
+    /// it print what it runs.
+    ///
+    /// `env` reads a name with `=` in it as a variable. `nice` does not, and
+    /// executes the program the same way.
     static func programCommand(_ arguments: [String]) throws(TmuxError) -> [String] {
         guard let executable = arguments.first, !executable.isEmpty else {
             throw .invocationFailed(reason: "a program needs an executable")
@@ -712,30 +717,9 @@ extension Server {
             throw .invocationFailed(reason: "a program argument cannot contain a NUL byte")
         }
         guard arguments.count == 1 else { return arguments }
-        return ["/bin/sh", "-c", soleArgumentScript, "sh", executable]
+        let starter = executable.contains("=") ? ["nice", "-n", "0"] : ["/usr/bin/env"]
+        return starter + ["--", executable]
     }
-
-    /// Replaces the shell with the program named by `$1`.
-    ///
-    /// `exec` reads a name that starts with `-` as an option, so such a name
-    /// is looked up first and executed by its path. Command substitution
-    /// drops every newline a path ends in, so a `.` is printed after the path
-    /// and taken off again, with the one newline `command -v` adds.
-    ///
-    /// Adapted from `singletonProgramExec` in libtmux-go (MIT):
-    /// https://github.com/libtmux/libtmux-go/blob/be85b3ed0992d64034abeb5a42ee470ac1f944c6/tmux/session_run.go#L227-L238
-    private static let soleArgumentScript = """
-        case "$1" in
-        -*)
-            p=$(command -v -- "$1" && printf .) || exit 127
-            p=${p%.}
-            p=${p%?}
-            case "$p" in -*) p=./$p;; esac
-            exec "$p"
-            ;;
-        *) exec "$@";;
-        esac
-        """
 
     /// How the program in `pane` ended, or `nil` while it runs.
     fileprivate func programExit(

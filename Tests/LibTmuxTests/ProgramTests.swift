@@ -46,49 +46,41 @@ struct ProgramRuleTests {
         #expect(ProgramExit(status: "", signal: "nonsense") == nil)
     }
 
-    @Test("two or more arguments go to tmux as they are, and one goes through sh")
+    @Test("two or more arguments go to tmux as they are, and one goes through env")
     func argumentVector() throws {
         #expect(try Server.programCommand(["printf", "%s", ""]) == ["printf", "%s", ""])
-        let sole = try Server.programCommand(["top"])
-        #expect(sole.prefix(2) == ["/bin/sh", "-c"])
-        #expect(sole.suffix(2) == ["sh", "top"])
+        #expect(try Server.programCommand(["top"]) == ["/usr/bin/env", "--", "top"])
         for invalid in [[], [""], ["", "x"], ["a\0b"], ["a", "b\0"]] {
             #expect(throws: TmuxError.self) { try Server.programCommand(invalid) }
         }
     }
 
-    @Test("the shell that runs a lone argument executes a name that starts with a dash")
-    func dashedName() throws {
+    @Test("a lone name is executed whatever it starts with or holds")
+    func oddNames() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("libtmux-program-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let program = directory.appendingPathComponent("-dashed")
-        try "#!/bin/sh\necho ran\nexit 5\n".write(to: program, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755], ofItemAtPath: program.path)
-
         // `env` sets the PATH the name is found on, and then runs the same
-        // arguments tmux is given. `/bin/sh` is bash on macOS and on several
-        // Linux distributions, and bash reads a dash after `exec` as an
-        // option, so the script also runs under bash where there is one.
+        // arguments tmux is given.
         let path = "PATH=\(directory.path):/usr/bin:/bin"
-        let shells = ["/bin/sh", "/bin/bash"].filter {
-            FileManager.default.isExecutableFile(atPath: $0)
-        }
-        #expect(shells.first == "/bin/sh")
-        for shell in shells {
-            let found = try #require(
-                spawnCapturing(
-                    "/usr/bin/env",
-                    [path, shell] + (try Server.programCommand(["-dashed"])).dropFirst()))
-            #expect(found.status == 5, "\(shell)")
-            #expect(found.output == "ran\n", "\(shell)")
+        for name in ["-dashed", "a=b", "-a=b", "one $HOME;exit 9"] {
+            let program = directory.appendingPathComponent(name)
+            try "#!/bin/sh\necho ran\nexit 5\n"
+                .write(to: program, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: program.path)
+            for spelling in [name, program.path] {
+                let found = try #require(
+                    spawnCapturing(
+                        "/usr/bin/env", [path] + (try Server.programCommand([spelling]))))
+                #expect(found.status == 5, Comment(rawValue: spelling))
+                #expect(found.output == "ran\n", Comment(rawValue: spelling))
+            }
             let missing = try #require(
                 spawnCapturing(
-                    "/usr/bin/env",
-                    [path, shell] + (try Server.programCommand(["-absent"])).dropFirst()))
-            #expect(missing.status == 127, "\(shell)")
+                    "/usr/bin/env", [path] + (try Server.programCommand([name + "-absent"]))))
+            #expect(missing.status == 127, Comment(rawValue: name))
         }
     }
 
@@ -442,6 +434,44 @@ struct ProgramTests {
             let missing = try await server.runProgram(
                 [directory.appendingPathComponent("absent").path], in: session)
             #expect(missing.exit == .exited(status: 127))
+        }
+    }
+
+    @Test("nothing but a lone program writes to its output, whatever variables it was given")
+    func soleArgumentAddsNothing() async throws {
+        try await withTmuxServer { server in
+            let session = try await bootstrap(server)
+            let directory = try scratchDirectory()
+            defer { removeScratch(directory) }
+            let program = directory.appendingPathComponent("print-variables")
+            // awk reads none of these variables for itself. It waits for a line
+            // that never comes, so its own is on the screen by then.
+            try """
+            #!/usr/bin/awk -f
+            BEGIN {
+                print ENVIRON["LC_ALL"] "|" ENVIRON["SHELLOPTS"] "|" ENVIRON["BASH_ENV"]
+                fflush()
+                getline line < "-"
+            }
+
+            """.write(to: program, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: program.path)
+            let noise = directory.appendingPathComponent("noise")
+            try "echo noise\n".write(to: noise, atomically: true, encoding: .utf8)
+            let variables = [
+                "LC_ALL": "xx_XX.UTF-8", "SHELLOPTS": "xtrace", "BASH_ENV": noise.path,
+                "ENV": noise.path,
+            ]
+            let expected = "xx_XX.UTF-8|xtrace|\(noise.path)"
+            try await server.withProgram(
+                [program.path], in: session, environment: variables
+            ) { program in
+                _ = try await waitUntil {
+                    try await program.output().lines.joined().hasSuffix(expected)
+                }
+                #expect(try await program.output().lines.joined() == expected)
+            }
         }
     }
 
